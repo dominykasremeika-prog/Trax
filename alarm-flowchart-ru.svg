@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1990" height="1950" viewBox="0 0 1990 1950">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4a423b"/></marker></defs>
+<rect width="1990" height="1950" fill="#f7f7f5"/>
+<rect x="88" y="796" width="1182" height="344" rx="18" fill="#f0eade"/>
+<text x="106" y="826" font-size="16" font-weight="700" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" letter-spacing="1.2">ОТСЧЁТ ПОТЕРИ СВЯЗИ</text>
+<rect x="88" y="1152" width="1182" height="630" rx="18" fill="#e6eef0"/>
+<text x="106" y="1182" font-size="16" font-weight="700" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" letter-spacing="1.2">КОНТРОЛЬ ДВИЖЕНИЯ  —  активен с 60 с</text>
+<rect x="1330" y="130" width="600" height="272" rx="14" fill="#ffffff" stroke="#dcd6ce"/>
+<text x="1356" y="168" font-size="17" font-weight="600" fill="#16110c" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Как зарабатывается QUALIFIED</text>
+<rect x="1330" y="424" width="600" height="404" rx="14" fill="#ffffff" stroke="#dcd6ce"/>
+<text x="1356" y="462" font-size="17" font-weight="600" fill="#16110c" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Что доходит до выходного вывода</text>
+<rect x="1330" y="852" width="600" height="424" rx="14" fill="#ffffff" stroke="#dcd6ce"/>
+<text x="1356" y="890" font-size="17" font-weight="600" fill="#16110c" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">После выключения передатчика</text>
+<rect x="1330" y="1300" width="600" height="176" rx="14" fill="#ffffff" stroke="#dcd6ce"/>
+<text x="1356" y="1338" font-size="17" font-weight="600" fill="#16110c" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Обозначения</text>
+<rect x="325" y="132" width="470" height="56" rx="28" fill="#2f2a24" stroke="#2f2a24" stroke-width="2"/>
+<text x="560" y="166" font-size="17" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">alarmUpdate()</text>
+<polygon points="560,245 830,300 560,355 290,300" fill="#fdf0d5" stroke="#c2913c" stroke-width="2"/>
+<text x="560" y="295" font-size="15" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Прошло менее ALARM_BOOT_DELAY_MS</text>
+<text x="560" y="315" font-size="15" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">с момента включения?     10 мин</text>
+<polygon points="560,405 805,456 560,507 315,456" fill="#fdf0d5" stroke="#c2913c" stroke-width="2"/>
+<text x="560" y="462" font-size="17" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Связь есть?</text>
+<polygon points="560,555 815,612 560,669 305,612" fill="#fdf0d5" stroke="#c2913c" stroke-width="2"/>
+<text x="560" y="607" font-size="15" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">QUALIFIED?</text>
+<text x="560" y="627" font-size="15" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">набрано 5 мин связи</text>
+<rect x="325" y="715" width="470" height="54" rx="10" fill="#e6edf5" stroke="#5b7ea6" stroke-width="2"/>
+<text x="560" y="747" font-size="15" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">downMs = время с последней связи</text>
+<polygon points="560,822 825,880 560,938 295,880" fill="#fdf0d5" stroke="#c2913c" stroke-width="2"/>
+<text x="560" y="875" font-size="15" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">downMs ≥ ALARM_SIGNAL_LOST_MS?</text>
+<text x="560" y="895" font-size="15" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">30 мин</text>
+<polygon points="560,987 850,1050 560,1113 270,1050" fill="#fdf0d5" stroke="#c2913c" stroke-width="2"/>
+<text x="560" y="1045" font-size="15" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Не защёлкнуто, и идут последние</text>
+<text x="560" y="1065" font-size="15" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">ALARM_WARNING_MS?   10 с</text>
+<polygon points="560,1163 840,1226 560,1289 280,1226" fill="#fdf0d5" stroke="#c2913c" stroke-width="2"/>
+<text x="560" y="1221" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">downMs ≥ ALARM_MOTION_ARM_DELAY_MS?</text>
+<text x="560" y="1240" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">60 с — дать машине успокоиться</text>
+<polygon points="560,1331 820,1384 560,1437 300,1384" fill="#fdf0d5" stroke="#c2913c" stroke-width="2"/>
+<text x="560" y="1390" font-size="16" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Данные MPU6050 пригодны?</text>
+<polygon points="560,1483 810,1536 560,1589 310,1536" fill="#fdf0d5" stroke="#c2913c" stroke-width="2"/>
+<text x="560" y="1542" font-size="16" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Опорное положение снято?</text>
+<polygon points="560,1636 840,1694 560,1752 280,1694" fill="#fdf0d5" stroke="#c2913c" stroke-width="2"/>
+<text x="560" y="1689" font-size="15" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Любая ось отклонилась больше</text>
+<text x="560" y="1709" font-size="15" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">ALARM_MOVEMENT_DEG?    30°</text>
+<rect x="325" y="1822" width="470" height="56" rx="28" fill="#2f2a24" stroke="#2f2a24" stroke-width="2"/>
+<text x="560" y="1856" font-size="17" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">возврат  —  защёлкнуто?</text>
+<rect x="890" y="263" width="310" height="74" rx="10" fill="#e2ece2" stroke="#6f9070" stroke-width="2"/>
+<text x="1045" y="295" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">тревоги нет</text>
+<text x="1045" y="314" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">запоминать ещё нечего</text>
+<rect x="880" y="411" width="330" height="90" rx="10" fill="#e2ece2" stroke="#6f9070" stroke-width="2"/>
+<text x="1045" y="443" font-size="13" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">тревоги нет  —  сброс всего</text>
+<text x="1045" y="461" font-size="13" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">включить передатчик —</text>
+<text x="1045" y="479" font-size="13" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">это и отключает тревогу</text>
+<rect x="890" y="567" width="310" height="90" rx="10" fill="#e2ece2" stroke="#6f9070" stroke-width="2"/>
+<text x="1045" y="599" font-size="13" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">тревоги нет  —  не ездили,</text>
+<text x="1045" y="617" font-size="13" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">значит машину нигде</text>
+<text x="1045" y="635" font-size="13" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">не оставляли</text>
+<rect x="890" y="843" width="310" height="74" rx="10" fill="#f8dbd6" stroke="#b04b3a" stroke-width="2"/>
+<text x="1045" y="875" font-size="14" fill="#16110c" text-anchor="middle" font-weight="600" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">ЗАЩЁЛКНУТО</text>
+<text x="1045" y="894" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">тревога сработает</text>
+<rect x="880" y="1009" width="330" height="82" rx="10" fill="#fbe4c4" stroke="#c9822f" stroke-width="2"/>
+<text x="1045" y="1046" font-size="13" fill="#16110c" text-anchor="middle" font-weight="600" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">ПРЕДУПРЕЖДЕНИЕ</text>
+<text x="1045" y="1064" font-size="13" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">колёса ходят влево ↔ вправо</text>
+<rect x="880" y="1499" width="330" height="74" rx="10" fill="#e6edf5" stroke="#5b7ea6" stroke-width="2"/>
+<text x="1045" y="1532" font-size="13" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">снять pitch/roll/tilt</text>
+<text x="1045" y="1550" font-size="13" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">как положение, где оставили</text>
+<rect x="890" y="1657" width="310" height="74" rx="10" fill="#f8dbd6" stroke="#b04b3a" stroke-width="2"/>
+<text x="1045" y="1689" font-size="14" fill="#16110c" text-anchor="middle" font-weight="600" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">ЗАЩЁЛКНУТО</text>
+<text x="1045" y="1708" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">машину сдвинули</text>
+<polygon points="1490,490 1640,530 1490,570 1340,530" fill="#fdf0d5" stroke="#c2913c" stroke-width="2"/>
+<text x="1490" y="525" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Кто-нибудь запрашивает</text>
+<text x="1490" y="544" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">выход?</text>
+<polygon points="1490,610 1630,652 1490,694 1350,652" fill="#fdf0d5" stroke="#c2913c" stroke-width="2"/>
+<text x="1490" y="647" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Уже держится 30 с</text>
+<text x="1490" y="666" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">во включённом?</text>
+<rect x="1335" y="747" width="310" height="58" rx="29" fill="#2f2a24" stroke="#2f2a24" stroke-width="2"/>
+<text x="1490" y="771" font-size="14" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">вывод LOW · перевзвод</text>
+<text x="1490" y="790" font-size="14" fill="#ffffff" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">отсчёт начинается заново</text>
+<rect x="1725" y="506" width="170" height="48" rx="10" fill="#e2ece2" stroke="#6f9070" stroke-width="2"/>
+<text x="1810" y="535" font-size="15" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">вывод LOW</text>
+<rect x="1725" y="628" width="170" height="48" rx="10" fill="#f8dbd6" stroke="#b04b3a" stroke-width="2"/>
+<text x="1810" y="657" font-size="15" fill="#16110c" text-anchor="middle" font-weight="600" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">вывод HIGH</text>
+<rect x="1364" y="1360" width="46" height="24" rx="9" fill="#2f2a24" stroke="#2f2a24" stroke-width="2"/>
+<rect x="1656" y="1360" width="46" height="24" rx="9" fill="#e6edf5" stroke="#5b7ea6" stroke-width="2"/>
+<rect x="1364" y="1400" width="46" height="24" rx="9" fill="#fdf0d5" stroke="#c2913c" stroke-width="2"/>
+<rect x="1656" y="1400" width="46" height="24" rx="9" fill="#e2ece2" stroke="#6f9070" stroke-width="2"/>
+<rect x="1364" y="1440" width="46" height="24" rx="9" fill="#f8dbd6" stroke="#b04b3a" stroke-width="2"/>
+<rect x="1656" y="1440" width="46" height="24" rx="9" fill="#fbe4c4" stroke="#c9822f" stroke-width="2"/>
+<path d="M 560,188 L 560,245" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<path d="M 560,355 L 560,405" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<path d="M 560,507 L 560,555" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<path d="M 560,669 L 560,715" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<path d="M 560,769 L 560,822" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<path d="M 560,938 L 560,987" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<path d="M 560,1289 L 560,1331" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<path d="M 560,1437 L 560,1483" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<path d="M 560,1589 L 560,1636" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<path d="M 560,1752 L 560,1822" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<path d="M 830,300 L 890,300" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="836" y="288" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">да</text>
+<path d="M 805,456 L 880,456" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="811" y="444" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">да</text>
+<path d="M 815,612 L 890,612" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="821" y="600" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">нет</text>
+<path d="M 825,880 L 890,880" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="831" y="868" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">да</text>
+<path d="M 850,1050 L 880,1050" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="856" y="1038" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">да</text>
+<path d="M 810,1536 L 880,1536" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="816" y="1524" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">нет</text>
+<path d="M 840,1694 L 890,1694" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="846" y="1682" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">да</text>
+<path d="M 1200,880 L 1250,880 L 1250,1140 L 560,1140 L 560,1163" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<path d="M 1045,1091 L 1045,1140 L 560,1140 L 560,1163" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<path d="M 560,1113 L 560,1163" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<path d="M 280,1226 L 120,1226 L 120,1850 L 325,1850" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="240" y="1214" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">нет</text>
+<path d="M 300,1384 L 120,1384" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="260" y="1372" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">нет</text>
+<path d="M 280,1694 L 120,1694" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="240" y="1682" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">нет</text>
+<path d="M 1045,1573 L 1045,1602 L 1250,1602 L 1250,1850 L 795,1850" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<path d="M 1045,1731 L 1045,1850 L 795,1850" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<path d="M 1640,530 L 1725,530" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="1674" y="522" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">нет</text>
+<path d="M 1630,652 L 1725,652" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="1664" y="644" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">нет</text>
+<path d="M 1490,570 L 1490,610" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="1500" y="592" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">да</text>
+<path d="M 1490,694 L 1490,747" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="1500" y="716" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">да</text>
+<text x="60" y="66" font-size="31" fill="#16110c" text-anchor="start" font-weight="600" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Автономная сигнализация — логика решения</text>
+<text x="60" y="96" font-size="16" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Consolas, Menlo, monospace">src/trigger.cpp   alarmUpdate()  —  выполняется на каждой итерации loop()</text>
+<text x="60" y="122" font-size="16" fill="#16110c" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Обе выделенные группы выполняются на каждом проходе. Контроль движения НЕ ждёт окончания отсчёта — сработает то, что защёлкнётся первым.</text>
+<text x="574" y="366" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">нет</text>
+<text x="574" y="522" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">нет</text>
+<text x="574" y="676" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">да</text>
+<text x="574" y="948" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">нет</text>
+<text x="574" y="1128" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">нет</text>
+<text x="574" y="1450" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">да</text>
+<text x="574" y="1602" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">нет</text>
+<text x="1356" y="200" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Время работы связи складывается в общий</text>
+<text x="1356" y="222" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">счёт, считая от включения питания.</text>
+<text x="1356" y="244" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif"></text>
+<text x="1356" y="266" font-size="14" fill="#16110c" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Когда счёт достигает ALARM_LINK_QUALIFY_MS</text>
+<text x="1356" y="288" font-size="14" fill="#16110c" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">(5 мин), машина получает QUALIFIED до самого</text>
+<text x="1356" y="310" font-size="14" fill="#16110c" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">выключения питания.</text>
+<text x="1356" y="332" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif"></text>
+<text x="1356" y="354" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Именно сумма, а не непрерывный отрезок:</text>
+<text x="1356" y="376" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">обрыв связи не обнуляет накопленное.</text>
+<text x="1356" y="924" font-size="14" fill="#16110c" text-anchor="start" font-weight="600" font-family="Consolas, Menlo, monospace">0</text>
+<text x="1502" y="924" font-size="13" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">связь пропала, газ в нейтраль, руль в центр</text>
+<text x="1356" y="966" font-size="14" fill="#16110c" text-anchor="start" font-weight="600" font-family="Consolas, Menlo, monospace">0 – 60 с</text>
+<text x="1502" y="966" font-size="13" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">контроль движения ещё не взведён</text>
+<text x="1356" y="1008" font-size="14" fill="#16110c" text-anchor="start" font-weight="600" font-family="Consolas, Menlo, monospace">60 с</text>
+<text x="1502" y="1008" font-size="13" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">снято опорное положение на месте остановки</text>
+<text x="1356" y="1050" font-size="14" fill="#16110c" text-anchor="start" font-weight="600" font-family="Consolas, Menlo, monospace">60 с – 30:00</text>
+<text x="1502" y="1050" font-size="13" fill="#16110c" text-anchor="start" font-weight="600" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">контроль движения АКТИВЕН — сработает сразу</text>
+<text x="1356" y="1092" font-size="14" fill="#16110c" text-anchor="start" font-weight="600" font-family="Consolas, Menlo, monospace">29:50</text>
+<text x="1502" y="1092" font-size="13" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">колёса начинают ходить, последний шанс</text>
+<text x="1356" y="1134" font-size="14" fill="#16110c" text-anchor="start" font-weight="600" font-family="Consolas, Menlo, monospace">30:00</text>
+<text x="1502" y="1134" font-size="13" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">выход HIGH</text>
+<text x="1356" y="1176" font-size="14" fill="#16110c" text-anchor="start" font-weight="600" font-family="Consolas, Menlo, monospace">30:30</text>
+<text x="1502" y="1176" font-size="13" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">выход снят, перевзвод, отсчёт заново</text>
+<text x="1356" y="1220" font-size="14" fill="#16110c" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Включение передатчика в любой момент</text>
+<text x="1356" y="1242" font-size="14" fill="#16110c" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">останавливает всё и снимает защёлку.</text>
+<text x="1424" y="1379" font-size="14" fill="#16110c" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">начало / конец</text>
+<text x="1716" y="1379" font-size="14" fill="#16110c" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">действие</text>
+<text x="1424" y="1419" font-size="14" fill="#16110c" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">решение</text>
+<text x="1716" y="1419" font-size="14" fill="#16110c" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">стоп, без тревоги</text>
+<text x="1424" y="1459" font-size="14" fill="#16110c" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">тревога</text>
+<text x="1716" y="1459" font-size="14" fill="#16110c" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">только предупреждение</text>
+</svg>

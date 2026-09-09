@@ -1,0 +1,692 @@
+#include <Arduino.h>
+#include "config.h"
+#include "target.h"
+#include "globals.h"
+#include "flip.h"
+#include "knife.h"
+#include "outputs.h"
+
+// Define the pins used to output servo PWM, must use hardware PWM, and change
+// HardwareTimer targets below if the timers change. The pins themselves come
+// from OUTPUT_PIN_MAP in target.h, since they follow the board.
+constexpr PinName OUTPUT_PINS[] = { OUTPUT_PIN_MAP };
+
+// NUM_OUTPUTS is set in config.h but the pins are per board in target.h, and
+// the two are not the same question: config.h says how many outputs this
+// firmware drives, target.h lists how many the board physically has. A board
+// with more pins than the car uses is fine -- this drives the first
+// NUM_OUTPUTS of its list, in the order the indices in config.h give, and the
+// rest are simply never written and stay in their power-on state.
+//
+// So the array is sized from the pin map and only the constraint that
+// actually matters is enforced: the board must have at least as many pins as
+// the firmware wants to drive. Sizing it as [NUM_OUTPUTS] instead reported a
+// board with spare pins as "too many initializers for 'const PinName [3]'"
+// pointing at this line, which names neither of the two files involved.
+static_assert(sizeof(OUTPUT_PINS) / sizeof(OUTPUT_PINS[0]) >= NUM_OUTPUTS,
+    "NUM_OUTPUTS (config.h section 5) is larger than the number of pins in "
+    "OUTPUT_PIN_MAP (target.h) for this build environment. Either lower "
+    "NUM_OUTPUTS and the output indices beside it, or add pins to this "
+    "board's OUTPUT_PIN_MAP.");
+
+// True when a feature owns the aux servo output outright, i.e. drives it from
+// its own state machine rather than through the RC mixing and failsafe here.
+// Both the knife (knife.cpp) and flip recovery (flip.cpp) do; they track where
+// they have swept the servo to and only write the pin when that changes, so a
+// write from this file would both jerk the servo away from where its owner
+// left it and desync that tracked position from the real output. Under
+// asfNone nobody owns it and it goes through the normal paths below, which is
+// what parks it at its OUTPUT_FAILSAFE entry.
+constexpr bool AUX_SERVO_IS_OWNED = (AUX_SERVO_FUNCTION != asfNone);
+
+// Which input channel drives each output. The numbers come from the channel
+// assignment block in include/config.h; a negative one there inverts the
+// signal (+100% becomes -100%). Steering direction is not set here either --
+// STEERING_DIRECTION, also in config.h, is applied on top of this in
+// packetChannels().
+//
+// A function rather than the array this used to be, so the aux servo can
+// return CH_NONE rather than carrying a channel number that is never read.
+// That output does not go through this mixing at all -- whichever module owns
+// it reads its own channel and drives the servo directly -- and CH_NONE is
+// rejected by the caller rather than being looked up.
+static int outputMappedChannel(unsigned int out)
+{
+    switch (out)
+    {
+    case THROTTLE_OUTPUT_INDEX: return CH_THROTTLE;
+    case STEERING_OUTPUT_INDEX: return CH_STEERING;
+    default:                    return CH_NONE;
+    }
+}
+
+static int g_OutputsUs[NUM_OUTPUTS];
+static uint32_t s_ledToggleAt;
+static bool s_ledState;
+
+// Fixed-point denominator for the 0..1 progress fraction through a ramp.
+constexpr int32_t THROTTLE_RAMP_SCALE = 1024;
+
+static struct
+{
+    int targetUs;           // what the RC stick (or failsafe) is asking for
+    int32_t currentMilliUs; // where the output actually is, in microseconds * 1000
+    // The current ramp leg. Position is computed from these rather than
+    // accumulated step by step, so a slow or stalled loop iteration resumes
+    // at the correct place instead of falling behind or lurching to catch up.
+    int32_t rampFromMilliUs;
+    int32_t rampToMilliUs;
+    uint32_t rampStartMs;
+    uint32_t rampDurationMs;      // 0 when no ramp is in progress
+    uint32_t neutralDwellUntilMs; // 0 when not holding neutral for a reversal
+} s_Throttle;
+
+// Sub-microsecond resolution is not cosmetic. At the default 1s ramp the rate
+// is 0.5us per millisecond, so tracking whole microseconds against a ~1ms
+// loop would truncate every single step to zero and the ramp would never
+// move at all.
+static int32_t throttleUsToMilli(int us) { return (int32_t)us * 1000; }
+static int throttleMilliToUs(int32_t milli) { return (int)((milli + 500) / 1000); }
+
+// How far from neutral, in milli-microseconds, the no-ramp zone extends on
+// the side the given offset lies on. Forward and brake are configured
+// separately because they are asked for different things -- the brake side
+// especially needs to clear the ESC's neutral deadband promptly or small
+// reverse inputs never reach the motor at all.
+static int32_t throttleFreeZoneMilli(int32_t offsetMilli)
+{
+    const float pct = (offsetMilli >= 0) ? THROTTLE_RAMP_START_PCT : THROTTLE_BRAKE_RAMP_START_PCT;
+    return (int32_t)((float)THROTTLE_RAMP_SPAN_US * 1000.0f * pct / 100.0f);
+}
+
+// Applies the brake ceiling to a commanded throttle value. Scales the brake
+// side rather than clipping it, so full stick still commands the full
+// available brake and everything in between stays proportional -- clipping
+// would leave the far half of the stick travel doing nothing at all.
+//
+// Runs before the ramp and free zone see the value, so those still work in
+// terms of what the ESC is actually being sent, and the free zone still
+// clears the ESC's deadband by the amount configured.
+static int throttleApplyBrakeLimit(int us)
+{
+    if (THROTTLE_MODE == tmCalibration
+        || us >= THROTTLE_NEUTRAL_US || THROTTLE_BRAKE_LIMIT_PCT >= 100.0f)
+        return us;
+
+    const int travelUs = THROTTLE_NEUTRAL_US - us; // positive, into brake/reverse
+    return THROTTLE_NEUTRAL_US - (int)((float)travelUs * THROTTLE_BRAKE_LIMIT_PCT / 100.0f);
+}
+
+
+// Caps how far the wheels are allowed to turn, separately for each side.
+//
+// Scales rather than clips, for the same reason throttleApplyBrakeLimit()
+// does: full stick still commands the full *available* lock and everything in
+// between stays proportional. Clipping instead would leave the outer part of
+// the stick travel doing nothing while the wheels sat against the stop.
+//
+// Runs last, after the OUTPUT_MAP sign and STEERING_DIRECTION have both been
+// applied, so the two limits are attached to physical directions of the
+// wheels rather than to directions of the stick. Reversing the steering does
+// not carry the limits across with it.
+// The limits are pulse widths the output may reach, so they have to sit on
+// the correct side of centre and inside what a servo channel can express.
+// Getting either backwards would otherwise steer the car the wrong way or
+// amplify the stick past full lock, neither of which announces itself.
+static_assert(STEERING_LIMIT_LEFT_US <= STEERING_CENTRE_US,
+    "STEERING_LIMIT_LEFT_US (config.h section 3) must be at or below "
+    "STEERING_CENTRE_US -- it is the far end of the travel on that side, not "
+    "an amount of travel.");
+static_assert(STEERING_LIMIT_RIGHT_US >= STEERING_CENTRE_US,
+    "STEERING_LIMIT_RIGHT_US (config.h section 3) must be at or above "
+    "STEERING_CENTRE_US -- it is the far end of the travel on that side, not "
+    "an amount of travel.");
+static_assert(STEERING_CENTRE_US - STEERING_LIMIT_LEFT_US <= STEERING_FULL_LOCK_US
+           && STEERING_LIMIT_RIGHT_US - STEERING_CENTRE_US <= STEERING_FULL_LOCK_US,
+    "A steering limit in config.h section 3 is further from STEERING_CENTRE_US "
+    "than STEERING_FULL_LOCK_US. That would scale the stick up past full lock "
+    "rather than limiting it; widen STEERING_FULL_LOCK_US if the servo really "
+    "does travel that far.");
+
+static int steeringApplyLimit(int us)
+{
+    // Measured from where the STICK rests, not from the trim. These are two
+    // different numbers (see STEERING_STICK_CENTRE_US in config.h): the trim
+    // says where the servo points, the stick centre says what the receiver
+    // sends when nothing is being asked for. Using the trim for both made a
+    // centred stick read as an off-centre input, which then scaled the trim
+    // itself away again.
+    const int offset = us - STEERING_STICK_CENTRE_US;
+    // Above centre is one side, below is the other. Which of those is
+    // physically left depends on the servo and the linkage, so if the two
+    // come out mirrored on the car, swap the two values in config.h.
+    //
+    // Both are turned into a distance from centre, positive on either side,
+    // so the scaling below is the same expression for both directions.
+    const int travelUs = (offset >= 0) ? (STEERING_LIMIT_RIGHT_US - STEERING_CENTRE_US)
+                                       : (STEERING_CENTRE_US - STEERING_LIMIT_LEFT_US);
+
+    // Integer rather than float: the largest product here is a full-throw
+    // offset against a full-lock limit, 500 * 500 = 250000, which is nowhere
+    // near overflowing an int, and the result is rounded to whole
+    // microseconds immediately afterwards anyway.
+    int out = (travelUs >= STEERING_FULL_LOCK_US)
+        ? us
+        : STEERING_CENTRE_US + offset * travelUs / STEERING_FULL_LOCK_US;
+
+    // Then bound it, because the scaling above alone does not.
+    //
+    // It divides by STEERING_FULL_LOCK_US, i.e. it assumes the stick never
+    // reaches further than that from its centre. A receiver that sends a
+    // little beyond 1000-2000, or a channel with its endpoints opened up on
+    // the transmitter, breaks that assumption and would scale straight past
+    // the limit -- and the limits exist to keep the servo off the rack's
+    // mechanical stop, so a bound that is only approximately respected is not
+    // a bound.
+    //
+    // Clamping also covers the travelUs >= STEERING_FULL_LOCK_US case above,
+    // where the input is handed through untouched and the trim could
+    // otherwise carry it past the limit in the same way.
+    if (out > STEERING_LIMIT_RIGHT_US)
+        out = STEERING_LIMIT_RIGHT_US;
+    else if (out < STEERING_LIMIT_LEFT_US)
+        out = STEERING_LIMIT_LEFT_US;
+    return out;
+}
+
+// Resolves an OUTPUT_FAILSAFE entry to the pulse width to drive at boot.
+//
+// The entries are three things in one int: a literal pulse width, or one of
+// the fsa* actions, which are small enum values (fsaNoPulses = 0, fsaHold =
+// 1). Passing one of those to servoSetUs() unresolved drives a 1 microsecond
+// pulse -- a real signal, and a nonsensical one -- rather than performing the
+// action, so every read of the array has to go through something like this.
+//
+// At boot fsaHold has nothing to hold: the pin has never been driven, so
+// there is no previous position to keep. It therefore means the same as
+// fsaNoPulses here, which is to leave the pin undriven rather than invent a
+// position for a servo whose linkage this code knows nothing about. Put a
+// literal in the entry instead to have the output parked somewhere definite
+// from power-up, as throttle and steering are.
+static int outputStartupUs(unsigned int out)
+{
+    const int fs = OUTPUT_FAILSAFE[out];
+    return (fs == fsaHold || fs == fsaNoPulses) ? 0 : fs;
+}
+
+// Snaps the ramp straight to a value, bypassing it entirely. Used for
+// failsafe and startup, where a gradual approach would be wrong.
+static void throttleForceTo(int us)
+{
+    s_Throttle.targetUs = us;
+    s_Throttle.currentMilliUs = throttleUsToMilli(us);
+    s_Throttle.rampToMilliUs = throttleUsToMilli(us);
+    s_Throttle.rampDurationMs = 0;
+    s_Throttle.neutralDwellUntilMs = 0;
+    servoSetUs(THROTTLE_OUTPUT_INDEX, us);
+}
+
+// Shapes linear progress through the ramp into the configured curve. Input
+// and output are both 0..THROTTLE_RAMP_SCALE, and both ends are fixed, so
+// whichever curve is selected the ramp still finishes in the same time.
+static int32_t throttleShapeProgress(int32_t p, eThrottleRamp mode)
+{
+    if (mode != trExponential)
+        return p; // trLinear: constant rate, straight through
+
+    // Accelerating curve -- barely moves at first, then builds. This is the
+    // useful direction for both ramps: on power it keeps the initial
+    // application off the traction limit, and on the brake it leads with a
+    // light touch before biting. (A first order lag would do the exact
+    // opposite, making its largest jump on the very first tick.)
+    return (int32_t)(((int64_t)p * p) / THROTTLE_RAMP_SCALE);
+}
+
+int throttleGetOutputUs()
+{
+    return g_OutputsUs[THROTTLE_OUTPUT_INDEX];
+}
+
+int throttleGetTargetUs()
+{
+    return s_Throttle.targetUs;
+}
+
+int outputGetUs(unsigned int out)
+{
+    if (out >= NUM_OUTPUTS)
+        return 0;
+    return g_OutputsUs[out];
+}
+
+int outputGetMappedChannel(unsigned int out)
+{
+    if (out >= NUM_OUTPUTS)
+        return 0;
+    return outputMappedChannel(out);
+}
+
+void throttleUpdate()
+{
+    const int32_t targetMilli = throttleUsToMilli(s_Throttle.targetUs);
+    int32_t currentMilli = s_Throttle.currentMilliUs;
+    if (currentMilli == targetMilli)
+        return;
+
+    // Calibration mode: hand the stick straight to the ESC. Bypasses both
+    // ramps, the free zone and the reverse dwell in one place, so there is no
+    // way for a shaped value to reach the ESC while its range is being taught.
+    if (THROTTLE_MODE == tmCalibration)
+    {
+        s_Throttle.currentMilliUs = targetMilli;
+        s_Throttle.rampDurationMs = 0;
+        s_Throttle.neutralDwellUntilMs = 0;
+        const int calUs = throttleMilliToUs(targetMilli);
+        if (calUs != g_OutputsUs[THROTTLE_OUTPUT_INDEX])
+            servoSetUs(THROTTLE_OUTPUT_INDEX, calUs);
+        return;
+    }
+
+    const uint32_t now = millis();
+    const int32_t neutralMilli = throttleUsToMilli(THROTTLE_NEUTRAL_US);
+
+    // Sitting out the post-reversal neutral hold. Treating neutral as the
+    // target rather than returning early keeps everything below working on
+    // one consistent notion of where the throttle is being asked to go.
+    int32_t holdTargetMilli = targetMilli;
+    if (s_Throttle.neutralDwellUntilMs != 0)
+    {
+        if ((int32_t)(now - s_Throttle.neutralDwellUntilMs) < 0)
+            holdTargetMilli = neutralMilli;
+        else
+            s_Throttle.neutralDwellUntilMs = 0;
+    }
+
+    const int32_t curOffset = currentMilli - neutralMilli;
+    const int32_t tgtOffset = holdTargetMilli - neutralMilli;
+    // Neutral counts as being on whichever side the target is, so that the
+    // moment a braking leg lands on neutral the next leg reads as ordinary
+    // acceleration rather than another reversal.
+    const bool sameSide = (curOffset == 0) || (tgtOffset == 0)
+        || ((curOffset > 0) == (tgtOffset > 0));
+
+    // The no-ramp zone either side of neutral. While both ends of the move
+    // stay inside it there is nothing to smooth -- these are the small,
+    // delicate inputs where the ramp would only ever get in the way.
+    const int32_t curFreeZone = throttleFreeZoneMilli(curOffset);
+    const int32_t tgtFreeZone = throttleFreeZoneMilli(tgtOffset);
+    const bool bothInFreeZone = abs(curOffset) <= curFreeZone && abs(tgtOffset) <= tgtFreeZone;
+
+    // Which ramp applies, where this leg starts, and how far it goes. Power
+    // and brake are separate settings because they are different demands on
+    // the car: one is limited by traction and drivetrain shock, the other by
+    // how long the driver is willing to wait to stop.
+    int32_t legFromMilli = currentMilli;
+    int32_t legTargetMilli = holdTargetMilli;
+    uint32_t legRampMs;
+    eThrottleRamp legRampMode;
+    bool legIsCrossing = false;
+
+    if (bothInFreeZone)
+    {
+        legRampMs = 0; // straight through
+        legRampMode = THROTTLE_RAMP_MODE;
+    }
+    else if (!sameSide)
+    {
+        // Crossing neutral is a stop followed by a launch the other way, not
+        // one continuous sweep. Brake down to neutral on the braking ramp
+        // first; reaching it arms the neutral dwell, and only then does the
+        // power ramp take it out the other side.
+        legTargetMilli = neutralMilli;
+        legRampMs = THROTTLE_BRAKE_RAMP_MS;
+        legRampMode = THROTTLE_BRAKE_RAMP_MODE;
+        legIsCrossing = true;
+    }
+    else if (abs(tgtOffset) > abs(curOffset))
+    {
+        // Accelerating. If the output is still inside the free zone, hand the
+        // ESC that whole first slice immediately and start the ramp at its
+        // edge -- that is what keeps the initial response sharp while still
+        // smoothing everything above it.
+        if (abs(curOffset) < tgtFreeZone)
+            legFromMilli = neutralMilli + ((tgtOffset >= 0) ? tgtFreeZone : -tgtFreeZone);
+        legRampMs = THROTTLE_RAMP_MS;
+        legRampMode = THROTTLE_RAMP_MODE;
+    }
+    else
+    {
+        legRampMs = THROTTLE_BRAKE_RAMP_MS;
+        legRampMode = THROTTLE_BRAKE_RAMP_MODE;
+    }
+
+    if (legRampMs == 0)
+    {
+        currentMilli = legTargetMilli; // this ramp disabled, straight through
+        s_Throttle.rampDurationMs = 0;
+    }
+    else
+    {
+        // (Re)anchor when the destination changes, or when starting a fresh
+        // leg. Holding the stick still leaves the anchor alone so the ramp
+        // runs its full course from where it actually began.
+        if (s_Throttle.rampToMilliUs != legTargetMilli || s_Throttle.rampDurationMs == 0)
+        {
+            s_Throttle.rampFromMilliUs = legFromMilli;
+            s_Throttle.rampToMilliUs = legTargetMilli;
+            s_Throttle.rampStartMs = now;
+            // Duration scales with distance, which is what keeps the *rate*
+            // constant: a half-throw application takes half as long as a
+            // full one rather than being stretched over the same period.
+            const int32_t distance = abs(legTargetMilli - legFromMilli);
+            s_Throttle.rampDurationMs =
+                (uint32_t)(((int64_t)distance * legRampMs) / ((int64_t)THROTTLE_RAMP_SPAN_US * 1000));
+            if (s_Throttle.rampDurationMs == 0)
+                s_Throttle.rampDurationMs = 1;
+        }
+
+        const uint32_t elapsed = now - s_Throttle.rampStartMs;
+        if (elapsed >= s_Throttle.rampDurationMs)
+        {
+            currentMilli = legTargetMilli;
+            s_Throttle.rampDurationMs = 0;
+
+            // Landed on neutral partway through a direction change. Hold it
+            // there long enough for the ESC to register a settled neutral and
+            // release its reverse lockout, before the far side is driven.
+            if (legIsCrossing && THROTTLE_REVERSE_DWELL_MS != 0)
+            {
+                s_Throttle.neutralDwellUntilMs = now + THROTTLE_REVERSE_DWELL_MS;
+                if (s_Throttle.neutralDwellUntilMs == 0)
+                    s_Throttle.neutralDwellUntilMs = 1; // 0 is the "not dwelling" marker
+            }
+        }
+        else
+        {
+            const int32_t progress = throttleShapeProgress(
+                (int32_t)(((int64_t)elapsed * THROTTLE_RAMP_SCALE) / s_Throttle.rampDurationMs),
+                legRampMode);
+            const int32_t span = s_Throttle.rampToMilliUs - s_Throttle.rampFromMilliUs;
+            currentMilli = s_Throttle.rampFromMilliUs
+                + (int32_t)(((int64_t)span * progress) / THROTTLE_RAMP_SCALE);
+        }
+    }
+
+    s_Throttle.currentMilliUs = currentMilli;
+
+    // Only touch the PWM peripheral when the whole-microsecond output
+    // actually changes -- the ramp moves in fractions of a microsecond and
+    // servoSetUs() reconfigures the timer on every call.
+    const int us = throttleMilliToUs(currentMilli);
+    if (us != g_OutputsUs[THROTTLE_OUTPUT_INDEX])
+        servoSetUs(THROTTLE_OUTPUT_INDEX, us);
+}
+
+// --- Pre-alarm warning sweep --------------------------------------------
+//
+// Saws the steering left and right while the unattended alarm is about to go
+// off, so the car is visibly about to do something before it does it. See
+// ALARM_WARNING_MS in config.h section 8.
+//
+// This only ever runs with the link down, which is what makes it safe to
+// write the steering output directly: packetChannels() is driven by incoming
+// channel packets and there are none, so nothing else is touching that pin.
+// The moment the link returns the alarm stands down, this is called with
+// active == false, and the next channels packet takes the output back.
+// Halved to find the midpoint of each cycle, so a period of 0 or 1 would
+// leave the sweep stuck on one side and silently do nothing visible.
+static_assert(ALARM_WARNING_SWEEP_MS >= 2,
+    "ALARM_WARNING_SWEEP_MS (config.h section 8) is the period of a full "
+    "left-right cycle and must be at least 2ms. Set ALARM_WARNING_MS to 0 to "
+    "turn the warning off instead.");
+static_assert(ALARM_WARNING_SWEEP_PCT >= 0.0f && ALARM_WARNING_SWEEP_PCT <= 100.0f,
+    "ALARM_WARNING_SWEEP_PCT (config.h section 8) is a percentage of the "
+    "steering travel already allowed by STEERING_LIMIT_LEFT_US/RIGHT_US, so "
+    "it cannot exceed 100 -- widen those limits instead.");
+
+static struct
+{
+    bool active;
+    uint32_t startMs;
+} s_SteerWarn;
+
+// The far end of the sweep on one side, honouring both the steering limits
+// and ALARM_WARNING_SWEEP_PCT. Derived from the limits rather than from
+// STEERING_FULL_LOCK_US so the warning can never drive the rack into a
+// mechanical stop and stall the servo against it.
+static int steeringWarnEndUs(bool toRight)
+{
+    const int limitUs = toRight ? STEERING_LIMIT_RIGHT_US : STEERING_LIMIT_LEFT_US;
+    const int offset = limitUs - STEERING_CENTRE_US; // signed: negative to the left
+    return STEERING_CENTRE_US + (int)((float)offset * ALARM_WARNING_SWEEP_PCT / 100.0f);
+}
+
+// Where the steering is left when the sweep stops. fsaHold means "keep what
+// it had", which no longer means anything once the sweep has moved it, so
+// centre is the honest answer in that case.
+static int steeringRestUs()
+{
+    const int fs = OUTPUT_FAILSAFE[STEERING_OUTPUT_INDEX];
+    if (fs == fsaNoPulses)
+        return 0;
+    if (fs == fsaHold)
+        return STEERING_CENTRE_US;
+    return fs;
+}
+
+void steeringWarningUpdate(bool active)
+{
+    if (!active)
+    {
+        // Only on the transition, so this does not fight packetChannels() for
+        // the output on every single loop once the link is back.
+        if (s_SteerWarn.active)
+        {
+            s_SteerWarn.active = false;
+            servoSetUs(STEERING_OUTPUT_INDEX, steeringRestUs());
+        }
+        return;
+    }
+
+    const uint32_t now = millis();
+    if (!s_SteerWarn.active)
+    {
+        s_SteerWarn.active = true;
+        s_SteerWarn.startMs = now;
+    }
+
+    // Square wave: first half of each cycle one way, second half the other.
+    // The servo's own travel time is what rounds the corners off.
+    const uint32_t phase = (now - s_SteerWarn.startMs) % ALARM_WARNING_SWEEP_MS;
+    const int us = steeringWarnEndUs(phase < ALARM_WARNING_SWEEP_MS / 2);
+
+    // servoSetUs() reconfigures the timer on every call, so only write when
+    // the output actually changes -- which here is twice per cycle.
+    if (us != g_OutputsUs[STEERING_OUTPUT_INDEX])
+        servoSetUs(STEERING_OUTPUT_INDEX, us);
+}
+
+void servoSetUs(unsigned int servo, int usec)
+{
+    if (usec > 0)
+    {
+        // 0 means it was disabled previously, enable OUTPUT mode
+        if (g_OutputsUs[servo] == 0)
+            // vv pinMode(p, OUTPUT) vv
+            pin_function(OUTPUT_PINS[servo], STM_PIN_DATA(STM_MODE_OUTPUT_PP, GPIO_NOPULL, 0));
+        pwm_start(OUTPUT_PINS[servo], PWM_FREQ_HZ, usec, MICROSEC_COMPARE_FORMAT);
+    }
+    else
+    {
+        pwm_stop(OUTPUT_PINS[servo]);
+        // vv pinMode(p, INPUT_PULLDOWN) vv
+        pin_function(OUTPUT_PINS[servo], STM_PIN_DATA(STM_MODE_INPUT, GPIO_PULLDOWN, 0));
+
+    }
+    g_OutputsUs[servo] = usec;
+}
+
+static void packetChannels()
+{
+    for (unsigned int out=0; out<NUM_OUTPUTS; ++out)
+    {
+        // The aux servo is never RC passthrough while a feature owns it: it
+        // sits at its rest position except during a cut or a righting sweep,
+        // and its owner reads its own channel and drives the servo itself.
+        if (out == AUX_SERVO_INDEX && AUX_SERVO_IS_OWNED)
+            continue;
+
+        const int chInput = outputMappedChannel(out);
+        // CH_NONE means "this output is not driven from a channel". Nothing
+        // reaches here today (the knife servo is skipped just above), but
+        // getChannel() is 1-based and CH_NONE is not a channel.
+        if (chInput == CH_NONE)
+            continue;
+
+        int usOutput;
+        if (chInput > 0)
+            usOutput = crsf.getChannel(chInput);
+        else
+        {
+            // if chInput is negative, invert the channel output
+            usOutput = crsf.getChannel(-chInput);
+            // (1500 - usOutput) + 1500
+            usOutput = 3000 - usOutput;
+        }
+
+        // Steering direction toggle (STEERING_DIRECTION in config.h). Applied
+        // on top of the OUTPUT_MAP sign rather than replacing it, so the two
+        // compose: flipping either one reverses the servo, flipping both
+        // cancels out.
+        if (out == STEERING_OUTPUT_INDEX && STEERING_DIRECTION == sdInverted)
+            usOutput = 3000 - usOutput;
+
+        // Throttle is not written straight out: it only sets the ramp's
+        // target, and throttleUpdate() carries the actual output towards it
+        // from the main loop. Driving it from here instead would tie the ramp
+        // rate to the packet rate, which differs between CRSF and SBUS and
+        // stops entirely on a dropout.
+        if (out == STEERING_OUTPUT_INDEX)
+            usOutput = steeringApplyLimit(usOutput);
+
+        if (out == THROTTLE_OUTPUT_INDEX)
+            s_Throttle.targetUs = throttleApplyBrakeLimit(usOutput);
+        else
+            servoSetUs(out, usOutput);
+    }
+
+    // for (unsigned int ch=0; ch<4; ++ch)
+    // {
+    //     Serial.write(ch < 10 ? '0' + ch : 'A' + ch - 10);
+    //     Serial.write('=');
+    //     Serial.print(crsf.getChannel(ch), DEC);
+    //     Serial.write(' ');
+    // }
+    // Serial.println();
+}
+
+static void packetLinkStatistics(crsfLinkStatistics_t *link)
+{
+  //Serial.print(link->uplink_RSSI_1, DEC);
+  //Serial.println("dBm");
+}
+
+static void crsfLinkUp()
+{
+    digitalWrite(DPIN_LED, HIGH ^ LED_INVERTED);
+    s_ledState = true;
+}
+
+static void crsfLinkDown()
+{
+    digitalWrite(DPIN_LED, LOW ^ LED_INVERTED);
+    s_ledState = false;
+
+    // Perform the failsafe action
+    for (unsigned int out=0; out<NUM_OUTPUTS; ++out)
+    {
+        // Same rule as packetChannels(): the aux servo's owner tracks its own
+        // idea of the servo's current position and only writes the pin when
+        // that changes. Force-writing it here (as fsaHold's literal value
+        // would, since it isn't actually "hold") both snaps the servo away
+        // from wherever the owner left it and desyncs that tracked position
+        // from the real output, since the owner is never told it happened.
+        //
+        // Nothing is lost by skipping it: knifeUpdate()/flipUpdate() run every
+        // loop() and park their own servo the moment the link goes away.
+        if (out == AUX_SERVO_INDEX && AUX_SERVO_IS_OWNED)
+            continue;
+
+        // Failsafe bypasses the throttle ramp in both directions. Ramping
+        // *down* to the failsafe value would keep the car accelerating after
+        // the link is already gone, and leaving the ramp's target stale would
+        // let it wind straight back up to the last commanded throttle the
+        // moment throttleUpdate() next runs.
+        if (out == THROTTLE_OUTPUT_INDEX && OUTPUT_FAILSAFE[out] != fsaHold)
+        {
+            throttleForceTo(OUTPUT_FAILSAFE[out] == fsaNoPulses ? 0 : OUTPUT_FAILSAFE[out]);
+            continue;
+        }
+
+        if (OUTPUT_FAILSAFE[out] == fsaNoPulses)
+            servoSetUs(out, 0);
+        else if (OUTPUT_FAILSAFE[out] != fsaHold)
+            servoSetUs(out, OUTPUT_FAILSAFE[out]);
+        // else fsaHold does nothing, keep the same value
+    }
+ }
+
+void updateLinkLed()
+{
+    if (crsf.isLinkUp())
+    {
+        digitalWrite(DPIN_LED, HIGH ^ LED_INVERTED);
+        s_ledState = true;
+        return;
+    }
+
+    if (millis() - s_ledToggleAt >= LINK_LED_BLINK_MS)
+    {
+        s_ledToggleAt = millis();
+        s_ledState = !s_ledState;
+        digitalWrite(DPIN_LED, s_ledState ? (HIGH ^ LED_INVERTED) : (LOW ^ LED_INVERTED));
+    }
+}
+
+void outputsSetup()
+{
+    pinMode(DPIN_LED, OUTPUT);
+    digitalWrite(DPIN_LED, LOW ^ LED_INVERTED);
+
+    // Drive the throttle/steering outputs to their neutral position right
+    // away instead of leaving the pins floating until the first CRSF/SBUS
+    // channels packet arrives (which can be a noticeable delay after boot).
+    // An undriven pin is high-Z and can pick up enough noise to look like a
+    // garbage PWM train to the servo/ESC listening on it; several of them
+    // latch that into a fault state that doesn't clear until *they* are
+    // power-cycled, which is exactly the "servo dead until unplugged" symptom
+    // this was causing on every reboot. Pushing a valid, safe pulse from the
+    // first PWM cycle onward avoids the floating window entirely -- and,
+    // being the same neutral value the RC-commanded position normally sits
+    // near, doesn't introduce the startup jerk the previous lazy-init
+    // avoided. An owned aux servo does not need this: knifeSetup() and
+    // flipSetup() each drive it to their own rest position unconditionally.
+    for (unsigned int out = 0; out < NUM_OUTPUTS; ++out)
+    {
+        if (out != AUX_SERVO_INDEX || !AUX_SERVO_IS_OWNED)
+            servoSetUs(out, outputStartupUs(out));
+    }
+
+    // Seed the ramp at that same neutral value, so the first throttleUpdate()
+    // has a sane starting point instead of ramping up from a zero-initialized
+    // position the output was never actually at.
+    throttleForceTo(outputStartupUs(THROTTLE_OUTPUT_INDEX));
+
+    crsf.onLinkUp = &crsfLinkUp;
+    crsf.onLinkDown = &crsfLinkDown;
+    crsf.onPacketChannels = &packetChannels;
+    crsf.onPacketLinkStatistics = packetLinkStatistics;
+
+    s_ledToggleAt = millis();
+    s_ledState = false;
+}

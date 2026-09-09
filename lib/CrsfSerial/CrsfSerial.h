@@ -1,0 +1,139 @@
+#pragma once
+
+#include <Arduino.h>
+#include <functional>
+#include <crc8.h>
+#include "crsf_protocol.h"
+// eReceiverProtocol, eFailsafeAction and the link timings below all live in
+// the firmware's one config file, so a receiver change is made in the same
+// place as everything else. config.h deliberately does not include this
+// header back -- it only needs crsf_protocol.h, which is a leaf.
+#include "config.h"
+
+
+class CrsfSerial
+{
+public:
+    // CRSF_PACKET_TIMEOUT_MS, CRSF_FAILSAFE_STAGE1_MS,
+    // TELEMETRY_INTERVAL_ELRS_MS, TELEMETRY_QUEUE_SLOTS and
+    // TELEMETRY_SLOT_LEN are in config.h section 12, alongside every other
+    // tunable. The member functions below refer to them unqualified and pick
+    // them up from there.
+
+    CrsfSerial(HardwareSerial &port, eReceiverProtocol protocol = rpCrsf, uint32_t baud = 0);
+    void loop();
+    void write(uint8_t b);
+    void write(const uint8_t *buf, size_t len);
+    void queuePacket(uint8_t addr, uint8_t type, const void *payload, uint8_t len);
+
+    // Return current channel value (1-based) in us.
+    //
+    // Out of range reads back as 0 rather than running off the array. Channel
+    // numbering is 1-based, so CH_NONE (0) -- the "this function is not
+    // mapped" entry in main.cpp's channel table -- would otherwise index
+    // _channels[-1] and hand back whatever sat in front of it as a live stick
+    // position. 0 is outside the 900-2100us window every consumer validates
+    // against, so an unmapped channel reads as invalid: the knife parks its
+    // blade and the trigger refuses to arm, which is the right way to fail.
+    int getChannel(unsigned int ch) const
+    {
+        return (ch >= 1 && ch <= CRSF_NUM_CHANNELS) ? _channels[ch - 1] : 0;
+    }
+    const crsfLinkStatistics_t *getLinkStatistics() const { return &_linkStatistics; }
+    bool isLinkUp() const { return _linkIsUp; }
+
+    // Wire-level counters, for telling apart the ways a receiver can fail to
+    // deliver channels. Every one of these looks identical from isLinkUp()
+    // alone, and they need completely different fixes:
+    //
+    //   bytes 0             - nothing on the line at all. Wiring, or the
+    //                         receiver is set to inverted CRSF, which this
+    //                         chip cannot read (see main.cpp).
+    //   bytes up, frames 0  - bytes arrive but never form a valid frame:
+    //     and crcErrors up    wrong baud, or SBUS wire format being parsed
+    //                         as CRSF.
+    //   frames up,          - frames are good but the receiver says the RF
+    //     rfLinkDown true     link is down, so channels are being discarded
+    //                         as failsafe filler. Bind/RF problem, not wiring.
+    //   channelsFrames up   - channel data is arriving and being used. Any
+    //     and link up         remaining problem is mapping or the ESC.
+    uint32_t getBytesReceived() const { return _bytesReceived; }
+    uint32_t getGoodFrames() const { return _goodFrames; }
+    uint32_t getCrcErrors() const { return _crcErrors; }
+    uint32_t getChannelsFrames() const { return _channelsFrames; }
+    uint32_t getShortFrames() const { return _shortFrames; }
+    bool isRfLinkDown() const { return _rfLinkDown; }
+    uint32_t getBaud() const { return _baud; }
+    eReceiverProtocol getProtocol() const { return _protocol; }
+    const char *getProtocolName() const;
+    // True for every CRSF-framed protocol (Crossfire and ExpressLRS alike),
+    // false only for SBUS. Use this rather than testing == rpCrsf, which is
+    // now one of two CRSF protocols and silently excludes ExpressLRS.
+    bool isCrsfFraming() const { return _protocol != rpSbus; }
+    bool getPassthroughMode() const { return _passthroughMode; }
+    void setProtocolCrsf();
+    void setProtocolElrs();
+    void setProtocolSbus();
+    void setPassthroughMode(bool val, unsigned int baud = 0);
+
+    // Stop sending telemetry entirely. Needed when the receiver is wired half
+    // duplex -- one pad carrying both directions -- because there our writes
+    // collide with the channel data coming the other way and cost us the
+    // control link, which matters far more than any telemetry does. Receiving
+    // works fine on a single wire; it is only transmitting that has to stop.
+    void setTelemetryEnabled(bool val) { _telemetryEnabled = val; }
+    bool getTelemetryEnabled() const { return _telemetryEnabled; }
+
+    // Event Handlers
+    std::function<void()> onLinkUp;
+    std::function<void()> onLinkDown;
+    std::function<void(uint8_t)> onShiftyByte;
+    std::function<void()> onPacketChannels;
+    std::function<void(crsfLinkStatistics_t *)> onPacketLinkStatistics;
+
+private:
+    HardwareSerial &_port;
+    uint8_t _rxBuf[CRSF_MAX_PACKET_LEN+3];
+    uint8_t _rxBufPos;
+    Crc8 _crc;
+    crsfLinkStatistics_t _linkStatistics;
+    uint32_t _baud;
+    uint32_t _lastReceive;
+    uint32_t _lastChannelsPacket;
+    eReceiverProtocol _protocol;
+    bool _linkIsUp;
+    bool _rfLinkDown;
+    bool _passthroughMode;
+    bool _telemetryEnabled;
+    unsigned int _telemetryIntervalMs;
+    uint32_t _lastTelemetrySent;
+    uint8_t _txQueue[TELEMETRY_QUEUE_SLOTS][TELEMETRY_SLOT_LEN];
+    uint8_t _txQueueLen[TELEMETRY_QUEUE_SLOTS];
+    uint8_t _txQueueHead;
+    uint8_t _txQueueCount;
+    uint32_t _bytesReceived;
+    uint32_t _goodFrames;
+    uint32_t _crcErrors;
+    uint32_t _channelsFrames;
+    uint32_t _shortFrames;
+    int _channels[CRSF_NUM_CHANNELS];
+    uint8_t _sbusBuf[25];
+    uint8_t _sbusBufPos;
+
+    void switchProtocol(eReceiverProtocol protocol);
+    void applyProtocolDefaults();
+    void beginPort();
+    void drainTelemetryQueue();
+    void handleSerialIn();
+    void handleByteReceived();
+    void handleSbusByteReceived();
+    void shiftRxBuffer(uint8_t cnt);
+    void processPacketIn(uint8_t len);
+    void processSbusPacket();
+    void checkPacketTimeout();
+    void checkLinkDown();
+
+    // Packet Handlers
+    void packetChannelsPacked(const crsf_header_t *p);
+    void packetLinkStatistics(const crsf_header_t *p);
+};
