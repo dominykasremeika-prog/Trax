@@ -1,17 +1,26 @@
 # -*- coding: utf-8 -*-
 """Generates the alarm flowchart SVG.
 
-    python tools/gen_alarm_flowchart.py alarm-flowchart.svg [en|ru]
+    python tools/gen_alarm_flowchart.py alarm-flowchart.svg [en|ru|plain|plain-ru]
 
 Layout is hand-placed rather than auto-routed so the reading order is a single
 top-to-bottom spine, with every branch that ends the pass exiting to the right
 and every branch that skips ahead returning down the left rail.
 
-All wording lives in STRINGS below, so the English and Russian diagrams share
-one geometry and one set of self-checks and cannot drift apart. Code
-identifiers (downMs, ALARM_*, alarmUpdate(), file paths) are deliberately NOT
-translated -- they are symbols in the source, and a reader holding the diagram
-next to config.h has to be able to match them character for character.
+All wording lives in STRINGS below, so all four diagrams share one geometry and
+one set of self-checks and cannot drift apart.
+
+There are two registers, in two languages each:
+
+  en / ru        for a reader holding the diagram next to the source. Code
+                 identifiers (downMs, ALARM_*, alarmUpdate(), file paths) are
+                 deliberately NOT translated in these -- they are symbols in
+                 the source, and the reader has to be able to match them
+                 against config.h character for character.
+
+  plain/plain-ru for a reader who has never seen the source. These carry no
+                 identifiers at all: every threshold is spelled out in plain
+                 units, and "link"/"latched"/"TX" become "remote"/"alarm on".
 
 Per-language width and font-size overrides ("w_F", "fs_G", ...) exist because
 Russian runs longer than English; the text-fit check below reports exactly
@@ -157,6 +166,144 @@ STRINGS["ru"] = {
     "fs_p3v": 13,
 }
 
+# Plain English: the same logic with every code identifier and every piece of
+# jargon taken out, for a reader who has never seen the source. This is the one
+# language that deliberately breaks the "identifiers stay untranslated" rule
+# above -- it is not meant to be read next to config.h, it is meant to be read
+# by someone who only wants to know what the car does. Timings are spelled out
+# in plain units instead of naming the constant that holds them.
+STRINGS["plain"] = {
+    "title": u"How the car decides it has been left alone",
+    "sub": u"What the car works out, over and over, while nobody is holding the remote",
+    "sub_mono": False,
+    "note": u"Both shaded areas are checked every time. The movement watch does NOT wait for "
+            u"the countdown — whichever happens first sets off the alarm.",
+    "band1": u"30-MINUTE COUNTDOWN",
+    "band2": u"MOVEMENT WATCH  —  awake after 60 s",
+    "yes": u"yes", "no": u"no",
+
+    "n_A": [u"The car runs this check many times a second"],
+    "n_B": [u"Has the car been switched on", u"for less than 10 minutes?"],
+    "n_C": [u"Is the remote switched on", u"and in range?"],
+    "n_D": [u"Has the car ever been driven?", u"(5 minutes connected, added up)"],
+    "n_E": [u"Work out how long the remote has been off"],
+    "n_F": [u"Has the remote been off", u"for 30 minutes?"],
+    "n_G": [u"Alarm not on yet, and the", u"30 minutes is 10 s away?"],
+    "n_H": [u"Has the remote been off for 60 s?", u"(time for the car to settle)"],
+    "n_I": [u"Can the tilt sensor", u"be read right now?"],
+    "n_J": [u"Has the resting position", u"been remembered?"],
+    "n_L": [u"Has the car tilted or turned", u"more than 30° since then?"],
+    "n_RET": [u"Done  —  is the alarm on?"],
+    "n_X1": [u"no alarm yet", u"still warming up"],
+    "n_X2": [u"no alarm — everything resets", u"switching the remote on", u"is what shuts it up"],
+    "n_X3": [u"no alarm — it was never", u"driven, so it was never", u"left anywhere"],
+    "n_LA": [u"ALARM ON", u"the output switches on"],
+    "n_WA": [u"LAST WARNING", u"the wheels waggle left ↔ right"],
+    "n_CP": [u"Remember exactly how the", u"car is sitting right now"],
+    "n_L2": [u"ALARM ON", u"someone moved the car"],
+
+    "p1": u"How the car knows it was really driven",
+    "p1lines": [(u"All the time the remote is on and connected", 0),
+                (u"is added up, starting from switch-on.", 0),
+                (u"", 0),
+                (u"Once that adds up to 5 minutes, the car counts", 1),
+                (u"as having been driven — and it stays that way", 1),
+                (u"until it is switched off.", 1),
+                (u"", 0),
+                (u"It is a total, not one unbroken run: losing the", 0),
+                (u"signal for a moment does not wipe out the credit.", 0)],
+
+    "p2": u"What actually reaches the output",
+    "n_PB1": [u"Is anything asking", u"for the output?"],
+    "n_PB2": [u"Has it been on for", u"30 seconds already?"],
+    "n_PB3": [u"output off · re-arms", u"countdown starts again"],
+    "n_PN1": [u"output off"],
+    "n_PN2": [u"output on"],
+
+    "p3": u"What happens after the remote goes off",
+    "p3rows": [(u"0", u"remote off — throttle and steering go neutral", 0),
+               (u"0 – 60 s", u"movement watch still settling, not awake yet", 0),
+               (u"60 s", u"the car remembers how it is sitting", 0),
+               (u"60 s – 30:00", u"movement watch AWAKE — moving it sets it off", 1),
+               (u"29:50", u"wheels start waggling — last chance", 0),
+               (u"30:00", u"the output switches on", 0),
+               (u"30:30", u"output off, re-arms, countdown starts again", 0)],
+    "p3foot": [u"Switching the remote on at any point above",
+               u"stops everything and clears the alarm."],
+
+    "p4": u"What the shapes mean",
+    "legend": [u"start / end", u"something happens", u"a question", u"stop, no alarm",
+               u"alarm goes off", u"warning only"],
+}
+
+# Plain Russian: the plain-English diagram, not the technical Russian one, so
+# it drops the identifiers rather than translating around them.
+STRINGS["plain-ru"] = {
+    "title": u"Как машина понимает, что её оставили одну",
+    "sub": u"Что машина проверяет снова и снова, пока пульт никто не держит",
+    "sub_mono": False,
+    "note": u"Обе выделенные области проверяются каждый раз. Контроль движения НЕ ждёт "
+            u"окончания отсчёта — сработает то, что случится первым.",
+    "band1": u"ОТСЧЁТ 30 МИНУТ",
+    "band2": u"КОНТРОЛЬ ДВИЖЕНИЯ  —  через 60 с",
+    "yes": u"да", "no": u"нет",
+
+    "n_A": [u"Машина проверяет это много раз в секунду"],
+    "n_B": [u"Машина включена", u"меньше 10 минут назад?"],
+    "n_C": [u"Пульт включён", u"и в зоне приёма?"],
+    "n_D": [u"На машине вообще ездили?", u"(5 минут связи, суммарно)"],
+    "n_E": [u"Считаем, сколько пульт уже выключен"],
+    "n_F": [u"Пульт выключен", u"уже 30 минут?"],
+    "n_G": [u"Тревоги ещё нет, и до 30 минут", u"осталось 10 с?"],
+    "n_H": [u"Пульт выключен уже 60 с?", u"(дать машине успокоиться)"],
+    "n_I": [u"Датчик наклона", u"сейчас читается?"],
+    "n_J": [u"Положение покоя", u"уже запомнено?"],
+    "n_L": [u"Машина наклонилась или повернулась", u"больше чем на 30° с тех пор?"],
+    "n_RET": [u"Конец  —  тревога включена?"],
+    "n_X1": [u"тревоги пока нет", u"машина ещё прогревается"],
+    "n_X2": [u"тревоги нет — всё сбрасывается", u"включить пульт —", u"это её и выключает"],
+    "n_X3": [u"тревоги нет — на ней", u"не ездили, значит нигде", u"и не оставляли"],
+    "n_LA": [u"ТРЕВОГА", u"выход включается"],
+    "n_WA": [u"ПОСЛЕДНЕЕ ПРЕДУПРЕЖДЕНИЕ", u"колёса ходят влево ↔ вправо"],
+    "n_CP": [u"Запоминаем, как именно", u"машина сейчас стоит"],
+    "n_L2": [u"ТРЕВОГА", u"машину сдвинули"],
+
+    "p1": u"Как машина понимает, что на ней ездили",
+    "p1lines": [(u"Всё время, пока пульт включён и есть связь,", 0),
+                (u"складывается, считая от включения питания.", 0),
+                (u"", 0),
+                (u"Как только набежит 5 минут, считается, что на", 1),
+                (u"машине ездили — и так будет до самого", 1),
+                (u"выключения питания.", 1),
+                (u"", 0),
+                (u"Это именно сумма, а не непрерывный отрезок:", 0),
+                (u"короткий обрыв связи не обнуляет накопленное.", 0)],
+
+    "p2": u"Что на самом деле доходит до выхода",
+    "n_PB1": [u"Кто-нибудь просит", u"включить выход?"],
+    "n_PB2": [u"Он уже включён", u"30 секунд?"],
+    "n_PB3": [u"выход выключен · перевзвод", u"отсчёт начинается заново"],
+    "n_PN1": [u"выход выключен"],
+    "n_PN2": [u"выход включён"],
+
+    "p3": u"Что происходит после выключения пульта",
+    "p3rows": [(u"0", u"пульт выключен — газ и руль в нейтраль", 0),
+               (u"0 – 60 с", u"контроль движения ещё не проснулся", 0),
+               (u"60 с", u"машина запоминает, как она стоит", 0),
+               (u"60 с – 30:00", u"контроль ДЕЙСТВУЕТ — сдвинешь, сработает", 1),
+               (u"29:50", u"колёса начинают ходить — последний шанс", 0),
+               (u"30:00", u"выход включается", 0),
+               (u"30:30", u"выход снят, перевзвод, отсчёт заново", 0)],
+    "p3foot": [u"Включить пульт в любой момент выше —",
+               u"и всё останавливается, тревога снимается."],
+
+    "p4": u"Что означают фигуры",
+    "legend": [u"начало / конец", u"что-то происходит", u"вопрос", u"стоп, без тревоги",
+               u"тревога", u"только предупреждение"],
+
+    "fs_p3v": 13,
+}
+
 C = dict(
     bg="#f7f7f5", ink="#16110c", muted="#6b625a", line="#4a423b",
     term="#2f2a24", termtx="#ffffff",
@@ -242,7 +389,9 @@ YES, NO = S["yes"], S["no"]
 SP, RC, RAIL, ROUT = 560, 1045, 120, 1250
 
 TX(60, 66, S["title"], 31, C["ink"], weight="600")
-TX(60, 96, S["sub"], 16, C["muted"], font=MONO)
+# The subtitle is monospaced where it names a source file, and proportional
+# where it is a plain sentence -- mono on prose reads as a code fragment.
+TX(60, 96, S["sub"], 16, C["muted"], font=MONO if S.get("sub_mono", True) else FONT)
 TX(60, 122, S["note"], 16, C["ink"])
 
 BAND(88, 796, 1182, 344, S["band1"], "#f0eade")
@@ -283,8 +432,12 @@ E([G.R(), WA.L()], YES, 6, -12)
 E([J.R(), CP.L()], NO, 6, -12)
 E([Ll.R(), L2.L()], YES, 6, -12)
 
+# One label per downward spine branch, in node order: B C D F G H I J.
+# J's is YES and not NO: the sideways branch out of J is the one that means
+# "no reference yet, go and capture one", so the branch that carries on down
+# to the movement comparison is the case where a reference already exists.
 for y, lab in [(366, NO), (522, NO), (676, YES), (948, NO),
-               (1128, NO), (1450, YES), (1602, NO)]:
+               (1128, NO), (1320, YES), (1450, YES), (1602, YES)]:
     TX(SP + 14, y, lab, 14, C["muted"])
 
 MERGE = 1140

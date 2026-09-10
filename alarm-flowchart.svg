@@ -136,8 +136,9 @@
 <text x="574" y="676" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">yes</text>
 <text x="574" y="948" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">no</text>
 <text x="574" y="1128" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">no</text>
+<text x="574" y="1320" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">yes</text>
 <text x="574" y="1450" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">yes</text>
-<text x="574" y="1602" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">no</text>
+<text x="574" y="1602" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">yes</text>
 <text x="1356" y="200" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Time the link is up is added to a running total,</text>
 <text x="1356" y="222" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">counted from power-up.</text>
 <text x="1356" y="244" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif"></text>

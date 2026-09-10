@@ -5,12 +5,29 @@ fire the trigger output.
 
 ![Alarm decision flowchart](alarm-flowchart.png)
 
-A Russian copy of the same diagram is in `alarm-flowchart-ru.png` /
-`alarm-flowchart-ru.svg`.
-
 Source: `src/trigger.cpp` — `alarmUpdate()` and `triggerDrivePin()`. Every
 value on the diagram is set in `include/config.h` section 8; the numbers shown
 are the ones configured today.
+
+## Which copy to hand someone
+
+The same logic is drawn four times, in two registers and two languages:
+
+| file | for |
+|---|---|
+| `alarm-flowchart.png` | reading next to the source — names `ALARM_*`, `downMs`, `alarmUpdate()` |
+| `alarm-flowchart-ru.png` | the same, in Russian |
+| `alarm-flowchart-plain.png` | **anyone who has never seen the code** — no identifiers at all |
+| `alarm-flowchart-plain-ru.png` | the same, in Russian |
+
+The plain pair is the one to give an owner, a tester, or anyone asking "what
+does it actually do". It says "the remote" rather than "the link", "alarm on"
+rather than "latched", and spells every threshold out in minutes and seconds
+instead of naming the constant that holds it. Nothing is simplified away — it
+is the same node graph, so an answer read off the plain copy is the answer the
+firmware gives.
+
+![Alarm decision flowchart, plain language](alarm-flowchart-plain.png)
 
 ---
 
@@ -74,16 +91,22 @@ The diagram is generated, so it can follow the config values rather than
 drifting from them:
 
 ```
-python tools/gen_alarm_flowchart.py alarm-flowchart.svg    en
-python tools/gen_alarm_flowchart.py alarm-flowchart-ru.svg ru
-npx -y sharp-cli -i alarm-flowchart.svg -o . -f png --density 144
+python tools/gen_alarm_flowchart.py alarm-flowchart.svg          en
+python tools/gen_alarm_flowchart.py alarm-flowchart-ru.svg       ru
+python tools/gen_alarm_flowchart.py alarm-flowchart-plain.svg    plain
+python tools/gen_alarm_flowchart.py alarm-flowchart-plain-ru.svg plain-ru
+npx -y sharp-cli -i alarm-flowchart.svg -i alarm-flowchart-ru.svg \
+                 -i alarm-flowchart-plain.svg -i alarm-flowchart-plain-ru.svg \
+                 -o . -f png --density 144
 ```
 
-Both languages come from one geometry and one set of checks, so they cannot
-drift apart -- all wording lives in the `STRINGS` table at the top of the
-script. Code identifiers (`downMs`, `ALARM_*`, `alarmUpdate()`, file paths) are
-deliberately left untranslated in every language, so the diagram can be read
-side by side with `config.h`.
+All four come from one geometry and one set of checks, so they cannot drift
+apart -- all wording lives in the `STRINGS` table at the top of the script.
+In the `en` and `ru` pair, code identifiers (`downMs`, `ALARM_*`,
+`alarmUpdate()`, file paths) are deliberately left untranslated so the diagram
+can be read side by side with `config.h`. The `plain` pair deliberately breaks
+that rule: it is not meant to be read next to `config.h`, so it carries no
+identifiers at all.
 
 The script hand-places every block and then checks its own output: blocks that
 overlap, text that overruns a block or a panel, connectors that cross a block
