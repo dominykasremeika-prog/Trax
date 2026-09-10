@@ -8,6 +8,10 @@ Every value quoted in this manual is the one currently set in
 `include/config.h`. If you change a setting, the manual's numbers change with
 it — the settings are the authority, not this document.
 
+**Not the reader for this?** If you just need to know what plugs into what
+and how to drive the car, read `MANUAL-plain.md` instead — same car, no code,
+no setting names. Russian: `MANUAL-plain-ru.md`.
+
 ---
 
 ## Contents
@@ -197,7 +201,7 @@ units the console prints as `STR_OUT`, so what you set is what you should see.
 | Setting | Now | Meaning |
 |---|---|---|
 | `STEERING_CENTRE_US` | **1465** | trim — output with the stick centred |
-| `STEERING_LIMIT_LEFT_US` | **1370** | far end of travel below centre |
+| `STEERING_LIMIT_LEFT_US` | **1270** | far end of travel below centre |
 | `STEERING_LIMIT_RIGHT_US` | **1550** | far end of travel above centre |
 
 These are the two **ends** of the travel, not one limit written twice. The left
