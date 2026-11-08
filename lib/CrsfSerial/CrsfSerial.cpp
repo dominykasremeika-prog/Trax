@@ -80,7 +80,8 @@ CrsfSerial::CrsfSerial(HardwareSerial &port, eReceiverProtocol protocol, uint32_
     _passthroughMode(false), _telemetryEnabled(true), _telemetryIntervalMs(0),
     _lastTelemetrySent(0), _txQueueHead(0), _txQueueCount(0),
     _bytesReceived(0), _goodFrames(0), _crcErrors(0), _channelsFrames(0),
-    _shortFrames(0),
+    _shortFrames(0), _glitchFrames(0),
+    _sbusRefValid(false), _sbusRejects(0),
     _sbusBufPos(0), _sbusSynced(false)
 {
     applyProtocolDefaults();
@@ -308,9 +309,18 @@ void CrsfSerial::processPacketIn(uint8_t len)
 // 0x00 is the standard SBUS end byte. Futaba receivers also emit 0x04, 0x14,
 // 0x24 and 0x34 there to flag 18-channel and high-speed modes, so the whole
 // family is accepted rather than risk rejecting a working receiver outright.
+// 0x00 is the standard end byte; Futaba also emits 0x04, 0x14, 0x24 and 0x34
+// to flag 18-channel and high-speed modes. Those five are the documented set.
+//
+// This used to accept any byte with a low nibble of 4, which is sixteen
+// values, not four. SBUS has no CRC, so the two frame markers are the only
+// integrity check it has, and widening one of them by a factor of three
+// widens the rate at which noise satisfies both by the same factor.
 static bool isSbusEndByte(uint8_t b)
 {
-    return b == 0x00 || (b & 0x0F) == 0x04;
+    if (!SBUS_STRICT_FRAME_CHECKS)
+        return b == 0x00 || (b & 0x0F) == 0x04;
+    return b == 0x00 || b == 0x04 || b == 0x14 || b == 0x24 || b == 0x34;
 }
 
 void CrsfSerial::handleSbusByteReceived()
@@ -389,6 +399,22 @@ void CrsfSerial::processSbusPacket()
     // gives up once uplink LQ reaches zero or frames stop for 300ms.
     const uint8_t flags = data[22];
 
+    // Bits 4-7 of the flags byte are reserved and a conforming receiver sends
+    // them as zero. A frame with any of them set did not survive the wire
+    // intact, whatever its channel values look like.
+    //
+    // This is the check that catches what the jump filter cannot. That one
+    // needs SBUS_GLITCH_CHANNELS channels to move at once, so a corruption
+    // confined to one channel passes it; this one looks at the frame rather
+    // than at the movement, and so does not care how many channels changed
+    // or whether there is a previous frame to compare against -- it works on
+    // the very first frame after power-up, which the jump filter cannot.
+    if (SBUS_STRICT_FRAME_CHECKS && (flags & 0xF0) != 0)
+    {
+        ++_glitchFrames;
+        return;
+    }
+
     // The receiver's own statement that it has no transmitter. Mirrored onto
     // _rfLinkDown -- the same flag the CRSF path sets from uplink LQ 0 -- so
     // that one console field answers "is the receiver in failsafe" on either
@@ -436,8 +462,43 @@ void CrsfSerial::processSbusPacket()
     // protocol. Scaling SBUS from 172-1811 instead -- as this did -- lands
     // centre in the same place but stretches the travel about 2% wider at
     // the endpoints, so throws and trims no longer match a CRSF-tuned setup.
+    int us[CRSF_NUM_CHANNELS];
     for (unsigned int i = 0; i < CRSF_NUM_CHANNELS; ++i)
-        _channels[i] = channelTicksToUs(ch[i]);
+        us[i] = channelTicksToUs(ch[i]);
+
+    // The glitch filter. SBUS has no checksum, so a corrupt frame can satisfy
+    // the header and end byte and arrive here looking like data; this is the
+    // only place it can still be caught. See the section 12 notes in config.h
+    // for how the two thresholds are chosen and why the count is what makes
+    // it safe against fast stick movement.
+    if (SBUS_GLITCH_JUMP_US > 0 && _sbusRefValid)
+    {
+        unsigned int jumped = 0;
+        for (unsigned int i = 0; i < CRSF_NUM_CHANNELS; ++i)
+        {
+            if (abs(us[i] - _sbusLastUs[i]) > SBUS_GLITCH_JUMP_US)
+                ++jumped;
+        }
+        if (jumped >= SBUS_GLITCH_CHANNELS
+            && _sbusRejects < SBUS_GLITCH_MAX_REJECTS)
+        {
+            // Dropped whole: no channel is updated and _lastChannelsPacket is
+            // deliberately left alone, so an unbroken stream of garbage still
+            // reaches the failsafe timeout instead of being held up by a
+            // filter that believes it is helping.
+            ++_sbusRejects;
+            ++_glitchFrames;
+            return;
+        }
+    }
+    _sbusRejects = 0;
+
+    for (unsigned int i = 0; i < CRSF_NUM_CHANNELS; ++i)
+    {
+        _channels[i] = us[i];
+        _sbusLastUs[i] = us[i];
+    }
+    _sbusRefValid = true;
 
     if (!_linkIsUp && onLinkUp)
         onLinkUp();
@@ -474,6 +535,9 @@ void CrsfSerial::switchProtocol(eReceiverProtocol protocol)
     _rxBufPos = 0;
     _sbusBufPos = 0;
     _sbusSynced = false;
+    // The glitch filter's reference belongs to the old protocol's stream.
+    _sbusRefValid = false;
+    _sbusRejects = 0;
     _rfLinkDown = false;
     _txQueueHead = 0;
     _txQueueCount = 0;

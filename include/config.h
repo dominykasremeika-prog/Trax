@@ -182,7 +182,7 @@ constexpr int CH13 = 13, CH14 = 14, CH15 = 15, CH16 = 16;
 
 constexpr int CH_THROTTLE     = CH2;
 constexpr int CH_STEERING     = CH4;
-constexpr int CH_KNIFE        = CH7;
+constexpr int CH_KNIFE        = CH16;
 constexpr int CH_TRIGGER_ARM  = CH5;
 constexpr int CH_TRIGGER_FIRE = CH6;
 
@@ -313,6 +313,38 @@ constexpr int STEERING_STICK_CENTRE_US = 1500;
 // same place.
 constexpr int STEERING_FULL_LOCK_US = 500;
 
+// How far the commanded position must move before the servo is actually sent
+// a new pulse. 0 disables it and writes every frame, as this did before.
+//
+// WHAT THIS FIXES: wheels that twitch or buzz while the stick is held still.
+// A receiver does not deliver a perfectly constant number -- a few
+// microseconds of wander frame to frame is normal and comes from the
+// transmitter's own ADC as much as from the link. Nothing above filters it:
+// steeringApplyLimit() scales and bounds the value, and the result went
+// straight to pwm_start(). At the SBUS frame rate that is 70-140 servo
+// updates a second, each one or two microseconds different from the last,
+// which a servo answers by hunting around the position it is already at.
+//
+// A hold threshold rather than a dead zone around centre, and that
+// distinction matters: the noise is there at every stick position, not only
+// at neutral, so a centre-only deadband would leave the wheels twitching
+// everywhere except straight ahead. Measured against the position last sent,
+// so the servo simply is not told about movement too small to have been
+// asked for.
+//
+// It costs a little precision: the output can sit up to this far from what
+// the stick is strictly asking for, and a very slow sweep arrives in steps
+// this size. At a few microseconds against the 500us of travel in
+// STEERING_FULL_LOCK_US that is well under a percent, and far below what the
+// linkage's own slop contributes.
+//
+// 3us suits a clean link. Raise it if the wheels still move at rest -- the
+// console's channel monitor shows how far the channel is actually wandering,
+// and this wants to be a little above that. Note a value above the jitter
+// does NOT slow the steering down: a real input clears the threshold on its
+// first frame and is passed on in full.
+constexpr int STEERING_DEADBAND_US = 3;
+
 
 // =====================================================================
 // 4. THROTTLE
@@ -339,11 +371,143 @@ constexpr eThrottleMode THROTTLE_MODE = tmRunning;
 // Neutral/stopped for a car ESC, and the point the ramps measure travel from.
 constexpr int THROTTLE_NEUTRAL_US = 1500;
 
+// How far either side of THROTTLE_NEUTRAL_US the stick must move before the
+// throttle does anything at all. Inside this band the ESC is sent exactly
+// neutral. 0 disables it.
+//
+// WHAT THIS FIXES: a car that creeps, or blips, when nobody is asking it to.
+// A throttle channel does not sit perfectly still -- the transmitter's own
+// gimbal and ADC wander a few microseconds, a spring-centred trigger does
+// not return to precisely the same place twice, and a knock against the
+// stick is a real input as far as everything downstream is concerned. None
+// of that is throttle, and this is where it is thrown away.
+//
+// A band around neutral, NOT the hold threshold that STEERING_DEADBAND_US
+// applies. The two faults are different: steering twitches at every stick
+// position, so what it needs is a threshold on movement. Throttle only
+// needs protecting around the one position where "no throttle" is meant,
+// and a movement threshold there would not help -- a stick resting 10us off
+// neutral is perfectly steady, and steadily asking the car to creep.
+//
+// SIZING IT. Set it above the wander you actually measure, which the
+// console's channel monitor reports as the +/- span on CH_THROTTLE, and
+// leave some margin. 15us suits a clean link. What it costs is that much of
+// the throw: at 15us against the 500us of THROTTLE_RAMP_SPAN_US that is 3%,
+// and the stick position where the car starts to move shifts by the same
+// amount.
+//
+// Entering the band is a step down to neutral rather than a ramp, which is
+// what makes it a deadband and not another filter: lifting off inside the
+// band stops the car now. Leaving it steps up by the same amount, so keep
+// the band small -- a large one would make the throttle pick up with a
+// lurch. Most ESCs have a neutral deadband of their own, usually wider than
+// this, so a small band here is normally invisible in how the car drives.
+//
+// Bypassed entirely in tmCalibration, along with the ramps and the brake
+// limit, so the ESC is taught its range from an unaltered stick.
+constexpr int THROTTLE_NEUTRAL_RANGE_US = 15;
+
 // The distance that defines every ramp rate below: a ramp time is the time
 // taken to travel this far, i.e. a full neutral-to-maximum application.
 // Smaller stick movements cover less ground and so take proportionally less
 // time, which is what makes the rate constant rather than the duration.
 constexpr int THROTTLE_RAMP_SPAN_US = 500;
+
+// Largest change a stick channel may make between two frames before the
+// reading is treated as impossible and held at its previous value. 0
+// disables the check.
+//
+// WHAT THIS IS FOR: a corrupt frame that disturbs one channel and leaves the
+// rest of the frame plausible passes every structural check in section 12,
+// because nothing in an SBUS frame says what its channel values ought to be.
+// The only thing left that marks it out is the size of the step: sticks have
+// mass and fingers have limits, and a full-throw jump between two frames 7ms
+// apart is not something a hand did.
+//
+// SIZING IT. A full 1000us throw slammed in 100ms is about 70us per frame on
+// SBUS; the quickest flick a person can manage is perhaps twice that. 250us
+// is comfortably clear of both and still far below the ~1000us excursions
+// corruption produces. Raise it if fast inputs feel like they are being
+// swallowed; the console's channel monitor shows how far your channels
+// actually move frame to frame.
+//
+// Applies to the four stick channels only (1-4). Switch channels are meant
+// to step the whole way at once, so the same rule would refuse every genuine
+// switch flick.
+//
+// HELD, not clamped: the previous reading stands for that frame and the next
+// frame is judged against it. A clamp would let a run of corrupt frames walk
+// the output across the full range in steps just under the limit. One frame
+// of a real fast movement is deferred, not lost -- the following frame is
+// within the limit of the one before it and goes through.
+//
+// Works with CONTROL_MEDIAN_FILTER below rather than instead of it: the
+// median removes a lone bad sample outright, this catches a bad one that
+// arrives two frames running.
+constexpr int STICK_MAX_STEP_US = 250;
+
+// Whether the throttle and steering channels are passed through a
+// median-of-three filter before anything acts on them. 0 disables it.
+//
+// WHAT THIS FIXES: brief twitches on an otherwise healthy link -- the
+// throttle blipping, or the wheels flicking, for a fraction of a second with
+// nothing on the channel monitor to show for it.
+//
+// Those are single corrupt frames. The checks in section 12 reject the great
+// majority, but one that disturbs a single channel and leaves the flags byte
+// plausible satisfies every one of them, because nothing in a frame says
+// what its channel values ought to be. It is accepted, the ramp sets off
+// towards it, and the next good frame pulls it back -- a blip too short to
+// move the car but long enough to see.
+//
+// A median of the last three readings removes it completely, and that is a
+// property of the median rather than a threshold that happens to be set
+// well: of three samples where only one is wrong, the middle one is always
+// a good one. There is nothing to tune and nothing for an unusual value to
+// slip past.
+//
+// WHAT IT COSTS is one frame of delay on a genuine movement, because a real
+// change has to appear in two samples before it becomes the median. That is
+// 7ms on SBUS and 4ms on CRSF -- below what a driver can perceive, and far
+// less than the ramps in this section deliberately add.
+//
+// It is not a substitute for the frame checks in section 12. Those reject a
+// corrupt frame outright, so no channel is disturbed; this only limits the
+// damage of one that gets past them. Both are wanted.
+constexpr bool CONTROL_MEDIAN_FILTER = true;
+
+// How stale the last accepted channel reading may be before the throttle
+// stops acting on it. 0 disables the check.
+//
+// WHAT THIS FIXES: the car continuing to accelerate -- or starting to --
+// after the commands have stopped arriving.
+//
+// The ramp carries the output towards a target over THROTTLE_RAMP_MS, and it
+// had no idea how old that target was. Nothing re-examined it until the link
+// was declared down, which takes CRSF_FAILSAFE_STAGE1_MS (300ms). So any
+// target standing when the frames stopped kept being driven towards for 300
+// milliseconds: at a 500ms ramp that is 60% of full throw, applied to a car
+// nobody is commanding any more, and then snapped back by the failsafe.
+//
+// It only needs one bad frame to put a high target there. SBUS has no CRC,
+// and while the filters in section 12 reject the great majority of corrupt
+// frames, "the great majority" is not "all" -- and a single frame that slips
+// through sets the ramp running towards whatever it claimed.
+//
+// Treating the stale target as neutral means the car slows on its braking
+// ramp the moment commands stop, instead of accelerating into the gap. That
+// is the right default in every case: a real dropout, a burst of corruption,
+// or a receiver that has stopped talking.
+//
+// SIZING IT. Frames arrive every 7ms on SBUS and every 4ms on CRSF, so this
+// is counted in missed frames: 100ms is 14 missed SBUS frames, well beyond
+// any normal gap and well beyond the three consecutive frames
+// SBUS_GLITCH_MAX_REJECTS may refuse. Lower is safer and more twitchy; much
+// below 50ms risks reacting to ordinary jitter in frame arrival.
+//
+// This does not replace the failsafe, it precedes it: CRSF_FAILSAFE_STAGE1_MS
+// still declares the link down and OUTPUT_FAILSAFE still applies.
+constexpr uint32_t THROTTLE_COMMAND_TIMEOUT_MS = 100;
 
 // Throttle ramp. Slams of the throttle stick are smoothed out before they
 // reach the ESC: THROTTLE_RAMP_MS is how long a full neutral-to-maximum
@@ -352,7 +516,7 @@ constexpr int THROTTLE_RAMP_SPAN_US = 500;
 //
 // Applies to throttle going *up* -- away from neutral, in either direction.
 constexpr eThrottleRamp THROTTLE_RAMP_MODE = trExponential;
-constexpr uint32_t THROTTLE_RAMP_MS = 1000;
+constexpr uint32_t THROTTLE_RAMP_MS = 500;
 
 // Braking ramp: throttle coming *down* -- lifting off, braking, stopping.
 // Time has the same meaning as above (a full-scale change), so smaller stick
@@ -362,7 +526,7 @@ constexpr uint32_t THROTTLE_RAMP_MS = 1000;
 // would. A link loss is NOT affected -- failsafe still cuts straight to
 // neutral with no ramp at all.
 constexpr eThrottleRamp THROTTLE_BRAKE_RAMP_MODE = trExponential;
-constexpr uint32_t THROTTLE_BRAKE_RAMP_MS = 1000;
+constexpr uint32_t THROTTLE_BRAKE_RAMP_MS = 197;
 
 // Where each ramp starts, as a percentage of full travel from neutral.
 // Anything within this much of neutral is handed to the ESC immediately, and
@@ -384,8 +548,8 @@ constexpr uint32_t THROTTLE_BRAKE_RAMP_MS = 1000;
 // sit inside their free zones bypass the ramp, so lifting off from forward
 // still brakes on THROTTLE_BRAKE_RAMP_MS as before -- it is specifically
 // reverse-from-rest that becomes immediate.
-constexpr float THROTTLE_RAMP_START_PCT = 3.0f;         // forward side
-constexpr float THROTTLE_BRAKE_RAMP_START_PCT = 100.0f; // brake/reverse side
+constexpr float THROTTLE_RAMP_START_PCT = 0.0f;         // forward side
+constexpr float THROTTLE_BRAKE_RAMP_START_PCT = 50.63f; // brake/reverse side
 
 // Ceiling on how much brake/reverse is ever sent to the ESC, as a percentage
 // of full travel. 100 leaves it untouched.
@@ -421,7 +585,7 @@ constexpr float THROTTLE_BRAKE_LIMIT_PCT = 100.0f;
 //
 // If the ESC has a "reverse type" setting, switching it from double-tap to
 // direct/instant reverse fixes this at source and this can go back to 0.
-constexpr uint32_t THROTTLE_REVERSE_DWELL_MS = 200;
+constexpr uint32_t THROTTLE_REVERSE_DWELL_MS = 50;
 
 
 // =====================================================================
@@ -449,6 +613,19 @@ constexpr unsigned int NUM_OUTPUTS = 3;
 constexpr unsigned int THROTTLE_OUTPUT_INDEX = 0;
 constexpr unsigned int AUX_SERVO_INDEX       = 1;
 constexpr unsigned int STEERING_OUTPUT_INDEX = 2;
+
+// NUM_OUTPUTS has to cover every index above and match OUTPUT_FAILSAFE below.
+// Lowered on its own it still compiles far enough to produce "too many
+// initializers for 'const int [2]'" pointing at the closing brace of
+// OUTPUT_FAILSAFE, which says nothing about the setting that actually caused
+// it -- so the real problem is named here instead.
+static_assert(THROTTLE_OUTPUT_INDEX < NUM_OUTPUTS
+           && AUX_SERVO_INDEX < NUM_OUTPUTS
+           && STEERING_OUTPUT_INDEX < NUM_OUTPUTS,
+    "NUM_OUTPUTS (config.h section 5) is smaller than one of the output "
+    "indexes beside it. Every *_OUTPUT_INDEX / AUX_SERVO_INDEX must be less "
+    "than NUM_OUTPUTS, OUTPUT_FAILSAFE must have exactly NUM_OUTPUTS entries, "
+    "and OUTPUT_PIN_MAP in target.h must list that many pins.");
 
 // >>> KNIFE OR FLIP RECOVERY -- pick one. <<<
 //
@@ -485,7 +662,7 @@ constexpr unsigned int STEERING_OUTPUT_INDEX = 2;
 //
 // After changing this, check the console. KNIFE= shows OFF when the knife is
 // not selected, and the boot banner prints the selected function.
-constexpr eAuxServoFunction AUX_SERVO_FUNCTION = asfFlip;
+constexpr eAuxServoFunction AUX_SERVO_FUNCTION = asfKnife;
 
 // Standard analogue servo/ESC frame rate.
 constexpr uint32_t PWM_FREQ_HZ = 50;
@@ -648,6 +825,8 @@ constexpr int TRIGGER_CHANNEL_VALID_MAX_US = 2100;
 // position. There is deliberately no equivalent delay on the way down to
 // disarmed/LOW.
 constexpr uint32_t TRIGGER_CONFIRM_MS = 250;
+
+// (moved: see THROTTLE_COMMAND_TIMEOUT_MS in section 4)
 
 // Maximum time the output is allowed to stay HIGH for any one firing, from
 // either path (switches or the unattended alarm below). When it expires the
@@ -1235,6 +1414,8 @@ constexpr uint32_t CONSOLE_ACCEL_INTERVAL_MS = 250; // caLine only
 // ivAngles by default. The raw groups are each ~28 characters more per line,
 // which on the channel monitor line at 115200 baud is not free (see the note
 // on console traffic above). Cycle at runtime with the "imu" console command.
+constexpr eConsoleImuValues CONSOLE_IMU_VALUES = ivAccelGyro;
+
 // --- Raw wire capture ---------------------------------------------------
 //
 // How many bytes the "raw" console command captures. One SBUS frame is 25
@@ -1250,7 +1431,6 @@ constexpr unsigned int CONSOLE_RAW_CAPTURE_BYTES = 75;
 // per power-up whether or not anyone wanted one.
 constexpr bool CONSOLE_RAW_CAPTURE_AT_BOOT = false;
 
-constexpr eConsoleImuValues CONSOLE_IMU_VALUES = ivAccelGyro;
 
 
 // =====================================================================
@@ -1260,6 +1440,82 @@ constexpr eConsoleImuValues CONSOLE_IMU_VALUES = ivAccelGyro;
 // failsafe cutoff in particular interacts with the packet rate set on the
 // transmitter -- see RECEIVER_BAUD in section 1.
 // =====================================================================
+
+// --- SBUS glitch filter -------------------------------------------------
+//
+// SBUS HAS NO CRC. A CRSF frame carries a checksum and a corrupt one is
+// thrown away before anything sees it; an SBUS frame is accepted on its
+// header byte and its end byte alone, 25 bytes apart. Those two markers are
+// the only integrity check the format has, and random bytes satisfy them
+// often enough that a corrupt frame occasionally decodes as 16 perfectly
+// plausible channel values. The symptom is the car twitching the steering,
+// or blipping the throttle, for a single frame with nothing wrong upstream.
+//
+// This rejects a frame whose channels moved further in one frame interval
+// than a hand could move them, which is what separates corruption from
+// input. Two numbers decide it, and both matter:
+//
+//   JUMP_US      how far one channel must move to be suspicious
+//   CHANNELS     how many must do it at once for the frame to be refused
+//
+// The count is what makes this safe. A person moves one stick, occasionally
+// two; a corrupt frame scrambles the whole packed bitfield and typically
+// throws most of the sixteen at once. Requiring several channels to jump
+// together means an ordinary fast input -- even a violent one -- is never
+// mistaken for corruption.
+//
+// SIZING JUMP_US. Frames arrive every 7ms (or 14ms in analogue mode). A full
+// 1000us throw slammed in 100ms is about 70us per frame; the quickest flick a
+// person can manage is perhaps twice that. 300us is comfortably above any of
+// that and still far below the ~1000us excursions corruption produces, so
+// there is a wide gap on both sides. Lower it if glitches are getting
+// through; raise it if GLITCH climbs while the car is being driven hard,
+// which would mean real inputs are being refused.
+//
+// MAX_REJECTS is the escape hatch, and it is the reason this cannot wedge
+// the car. A reference that has gone stale -- the stick genuinely somewhere
+// else after a dropout -- would otherwise make every subsequent frame look
+// like a jump, and the filter would reject for ever. After this many refusals
+// in a row the next frame is accepted whatever it says, so the worst this can
+// cost is that many frames: about 20ms at the default, against the 300ms of
+// CRSF_FAILSAFE_STAGE1_MS. Rejected frames do NOT refresh the link timer, so
+// a stream of pure garbage still fails safe on schedule.
+//
+// Ignored entirely on CRSF and ExpressLRS, which have a CRC and do not need
+// this. 0 in JUMP_US disables it.
+//
+// The console's GLITCH= counter reports how many frames have been refused.
+// On a healthy link it should sit at or near zero.
+// Structural checks on the frame itself, which cost nothing and do not
+// depend on how far anything moved. The jump filter below needs several
+// channels to misbehave at once, so a corruption that disturbs only one
+// channel walks straight past it; these two catch that case instead.
+//
+//   END BYTE   SBUS ends every frame with 0x00. Futaba receivers also use
+//              0x04, 0x14, 0x24 and 0x34 there to flag 18-channel and
+//              high-speed modes, and those five are the whole documented
+//              set. The parser used to accept any byte whose low nibble was
+//              4 -- sixteen values rather than four -- which let three times
+//              as much noise satisfy the frame markers.
+//
+//   FLAGS      Bits 0-3 of the flags byte are ch17, ch18, frame-lost and
+//              failsafe. Bits 4-7 are reserved and a conforming receiver
+//              always sends them as zero, so a frame with any of them set
+//              did not come out of a receiver intact. One check, and it
+//              rejects fifteen corrupt frames in sixteen on its own.
+//
+// Together these take a random 25-byte window from passing the frame markers
+// at roughly 1 in 3800 to roughly 1 in 200000.
+//
+// true is right for every receiver this firmware supports. Set it false only
+// if a receiver turns out to use the reserved bits for something -- the
+// symptom would be GLITCH climbing steadily on a link that is otherwise
+// perfect, with the car unable to arm.
+constexpr bool SBUS_STRICT_FRAME_CHECKS = true;
+
+constexpr int SBUS_GLITCH_JUMP_US = 300;
+constexpr unsigned int SBUS_GLITCH_CHANNELS = 4;
+constexpr unsigned int SBUS_GLITCH_MAX_REJECTS = 3;
 
 // Buffer is flushed if no data is received in this time.
 constexpr unsigned int CRSF_PACKET_TIMEOUT_MS = 100;

@@ -41,6 +41,15 @@ public:
     }
     const crsfLinkStatistics_t *getLinkStatistics() const { return &_linkStatistics; }
     bool isLinkUp() const { return _linkIsUp; }
+    // Milliseconds since the last channels packet that was actually ACCEPTED
+    // -- not merely received. A frame refused by the glitch filter, or one
+    // carrying the failsafe flag, does not count, because neither delivered a
+    // channel value anything should still be acting on.
+    //
+    // isLinkUp() is not a substitute: it stays true for
+    // CRSF_FAILSAFE_STAGE1_MS after the last good frame, and that window is
+    // long enough for a throttle ramp to travel most of its range.
+    uint32_t msSinceChannels() const { return millis() - _lastChannelsPacket; }
 
     // Wire-level counters, for telling apart the ways a receiver can fail to
     // deliver channels. Every one of these looks identical from isLinkUp()
@@ -78,6 +87,12 @@ public:
     uint32_t getCrcErrors() const { return _crcErrors; }
     uint32_t getChannelsFrames() const { return _channelsFrames; }
     uint32_t getShortFrames() const { return _shortFrames; }
+    // SBUS frames refused by the glitch filter (config.h section 12). Always
+    // 0 on CRSF, which has a CRC and needs no such thing. A few over a long
+    // session is the filter doing its job; a steadily climbing count while
+    // the car is being driven means SBUS_GLITCH_JUMP_US is too low and real
+    // inputs are being thrown away.
+    uint32_t getGlitchFrames() const { return _glitchFrames; }
     bool isRfLinkDown() const { return _rfLinkDown; }
     uint32_t getBaud() const { return _baud; }
     eReceiverProtocol getProtocol() const { return _protocol; }
@@ -137,7 +152,13 @@ private:
     uint32_t _crcErrors;
     uint32_t _channelsFrames;
     uint32_t _shortFrames;
+    uint32_t _glitchFrames;
     int _channels[CRSF_NUM_CHANNELS];
+    // Last accepted SBUS reading per channel, and how many frames in a row
+    // have been refused against it. See processSbusPacket().
+    int _sbusLastUs[CRSF_NUM_CHANNELS];
+    bool _sbusRefValid;
+    uint8_t _sbusRejects;
     uint8_t _sbusBuf[25];
     uint8_t _sbusBufPos;
     // Whether the SBUS window is currently aligned to a frame boundary. Gates

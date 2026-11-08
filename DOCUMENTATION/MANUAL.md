@@ -647,7 +647,8 @@ CRSF UP  B=124839 F=6021 CRCERR=0 CH=5988 SHORT=0 LQ=100 RSSI=-42
 | `F=` | valid frames decoded |
 | `CRCERR=` | frames that failed their checksum |
 | `CH=` | channel frames specifically |
-| `SHORT=` | truncated frames |
+| `SHORT=` | truncated frames (on SBUS: bytes discarded hunting frame alignment) |
+| `GLITCH=` | SBUS frames refused by the glitch filter. Always 0 on CRSF |
 | `RFDOWN` | receiver says the RF link is down |
 | `LQ=` / `RSSI=` | link quality and signal strength |
 | `THR_TGT=` | what the stick is asking the throttle to do |
@@ -657,6 +658,15 @@ CRSF UP  B=124839 F=6021 CRCERR=0 CH=5988 SHORT=0 LQ=100 RSSI=-42
 | `TRIG=` | trigger state and its two channels |
 | `ACC=` | orientation, if enabled with `accel` |
 | `C1…C16` | every decoded channel, in microseconds |
+
+**`GLITCH=` and SBUS.** SBUS carries no checksum — a frame is accepted on its
+header byte and its end byte alone, so a corrupt one can arrive looking like
+valid channel data and twitch the steering for a single frame. The firmware
+refuses a frame when several channels move further in one frame interval than
+a hand could move them (`SBUS_GLITCH_JUMP_US` and `SBUS_GLITCH_CHANNELS`,
+section 12). A few over a session is the filter working. A count that climbs
+while you are driving hard means the threshold is too low and real input is
+being thrown away — raise `SBUS_GLITCH_JUMP_US`.
 
 `THR_TGT` versus `THR_OUT` is the whole of the throttle shaping. If the car
 will not do what the stick asks, a runaway lands on one side of that pair or

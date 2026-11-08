@@ -16,6 +16,19 @@ void throttleUpdate(); // advances the throttle ramp, call every loop() iteratio
 // The microseconds currently being sent to the ESC, after the brake limit and
 // both ramps -- i.e. what the ESC actually sees, not what the stick asked for.
 int throttleGetOutputUs();
+
+// Flight recorder for unexplained throttle. The console monitor prints twice
+// a second and a surge can fall between two lines, so the peak is held until
+// reset rather than having to be caught live. See throttleRecordPeak().
+int throttleGetPeakUs();
+int throttleGetPeakTargetUs();
+int throttleGetPeakChannelUs();
+uint32_t throttleGetPeakAgeMs();
+uint32_t throttleGetPeakAtMs();
+void throttleResetPeak();
+
+// Stick readings refused by the step gate (STICK_MAX_STEP_US).
+uint32_t stickGateRejects();
 // What the stick (or failsafe) is currently asking the throttle to do, before
 // the ramp carries the output towards it. Printed alongside the value above so
 // a runaway can be pinned on the input rather than the shaping: if the target

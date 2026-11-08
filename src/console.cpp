@@ -287,6 +287,15 @@ void consolePrintChannels()
     CONSOLE_SERIAL.print(crsf.getChannelsFrames(), DEC);
     CONSOLE_SERIAL.print(" SHORT=");
     CONSOLE_SERIAL.print(crsf.getShortFrames(), DEC);
+
+    // SBUS only, and 0 everywhere else: frames the glitch filter refused
+    // because too many channels moved at once to be a hand on a stick. A
+    // filter whose work cannot be seen is a filter nobody can tell is
+    // misbehaving, and this one can refuse real input if its threshold is
+    // set too low -- so the count is on the line next to the frames it came
+    // out of. See SBUS_GLITCH_JUMP_US in config.h section 12.
+    CONSOLE_SERIAL.print(" GLITCH=");
+    CONSOLE_SERIAL.print(crsf.getGlitchFrames(), DEC);
     if (crsf.isRfLinkDown())
         CONSOLE_SERIAL.print(" RFDOWN");
 
@@ -307,6 +316,26 @@ void consolePrintChannels()
     CONSOLE_SERIAL.print(throttleGetOutputUs(), DEC);
     CONSOLE_SERIAL.print(" STR_OUT=");
     CONSOLE_SERIAL.print(outputGetUs(STEERING_OUTPUT_INDEX), DEC);
+
+    // The flight recorder. THR_OUT above is the output right now, which is
+    // no use for a surge that is over before the next line prints; this is
+    // the furthest it ever went, with what the firmware believed it had been
+    // told at that moment. A peak well away from neutral with ch= sitting at
+    // neutral is the whole diagnosis: the output moved without the channel
+    // asking it to. Clear it with the "thrpeak" command.
+    CONSOLE_SERIAL.print(" THR_PK=");
+    CONSOLE_SERIAL.print(throttleGetPeakUs(), DEC);
+    CONSOLE_SERIAL.print("(tgt=");
+    CONSOLE_SERIAL.print(throttleGetPeakTargetUs(), DEC);
+    CONSOLE_SERIAL.print(" ch=");
+    CONSOLE_SERIAL.print(throttleGetPeakChannelUs(), DEC);
+    CONSOLE_SERIAL.print(" age=");
+    CONSOLE_SERIAL.print(throttleGetPeakAgeMs(), DEC);
+    CONSOLE_SERIAL.print(" at=");
+    CONSOLE_SERIAL.print(throttleGetPeakAtMs() / 1000, DEC);
+    CONSOLE_SERIAL.print("s)");
+    CONSOLE_SERIAL.print(" STICKREJ=");
+    CONSOLE_SERIAL.print(stickGateRejects(), DEC);
 
     // The latch channel and what the knife made of it. SAFE here means the
     // interlock is still holding the blade regardless of the switch.
@@ -406,6 +435,12 @@ static bool handleSerialCommand(char *cmd)
         s_Console.channelMonitor = !s_Console.channelMonitor;
         CONSOLE_SERIAL.println(s_Console.channelMonitor
             ? "Channel monitor ON" : "Channel monitor OFF");
+    }
+
+    else if (strcmp(cmd, "thrpeak") == 0)
+    {
+        throttleResetPeak();
+        CONSOLE_SERIAL.println("Throttle peak recorder cleared");
     }
 
     else if (strcmp(cmd, "raw") == 0)

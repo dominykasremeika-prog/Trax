@@ -2,6 +2,7 @@
 #include "config.h"
 #include "target.h"
 #include "globals.h"
+#include "console.h"
 #include "flip.h"
 #include "knife.h"
 #include "outputs.h"
@@ -79,7 +80,29 @@ static struct
     uint32_t rampStartMs;
     uint32_t rampDurationMs;      // 0 when no ramp is in progress
     uint32_t neutralDwellUntilMs; // 0 when not holding neutral for a reversal
+    // Whether the "commands have stopped" line has already been printed for
+    // this episode, so a dropout logs once rather than every loop pass.
+    bool staleReported;
+
+    // Flight recorder for the one fault worth catching: throttle the driver
+    // did not ask for.
+    //
+    // The console monitor prints twice a second, so a surge lasting a few
+    // hundred milliseconds can fall entirely between two lines -- which is
+    // exactly what "the car moved but the monitor showed nothing" means, and
+    // why watching the monitor cannot settle it. This holds the furthest the
+    // output ever went, with what the firmware believed it had been told at
+    // that instant, so the event is still there to read afterwards.
+    int peakOutUs;        // furthest from neutral the output has been
+    int peakTargetUs;     // the ramp's target at that moment
+    int peakChannelUs;    // the raw throttle channel at that moment
+    uint32_t peakAgeMs;   // how stale the channel data was at that moment
+    uint32_t peakAtMs;    // when it happened
 } s_Throttle;
+
+// Defined below with the other recorder functions; called from every
+// place that writes the throttle output, including ones above it.
+static void throttleRecordPeak(int us);
 
 // Sub-microsecond resolution is not cosmetic. At the default 1s ramp the rate
 // is 0.5us per millisecond, so tracking whole microseconds against a ~1ms
@@ -107,6 +130,37 @@ static int32_t throttleFreeZoneMilli(int32_t offsetMilli)
 // Runs before the ramp and free zone see the value, so those still work in
 // terms of what the ESC is actually being sent, and the free zone still
 // clears the ESC's deadband by the amount configured.
+// A band as wide as the throw leaves no throttle at all, and a band wider
+// than the ramp span would also make every ramp distance negative. Both are
+// silent at runtime -- the car simply never moves -- so they are refused
+// here instead.
+static_assert(THROTTLE_NEUTRAL_RANGE_US >= 0,
+    "THROTTLE_NEUTRAL_RANGE_US (config.h section 4) cannot be negative. "
+    "Use 0 to switch the neutral band off.");
+static_assert(THROTTLE_NEUTRAL_RANGE_US < THROTTLE_RAMP_SPAN_US,
+    "THROTTLE_NEUTRAL_RANGE_US (config.h section 4) is as wide as "
+    "THROTTLE_RAMP_SPAN_US, so the whole stick throw would land inside the "
+    "neutral band and the car would never move. It wants to be a few tens "
+    "of microseconds -- just above the wander the channel monitor shows on "
+    "CH_THROTTLE.");
+
+// Collapses the band around neutral to exactly neutral, so stick wander and
+// knocks do not reach the ramps as throttle. See THROTTLE_NEUTRAL_RANGE_US
+// in config.h section 4.
+//
+// Runs before the brake limit and before the ramp target is set, so
+// everything downstream works on a value that already means what it says: a
+// stick inside the band is neutral, full stop, and the ramps are never given
+// a target they would then have to carry the output to and back from.
+static int throttleApplyNeutralRange(int us)
+{
+    if (THROTTLE_MODE == tmCalibration || THROTTLE_NEUTRAL_RANGE_US <= 0)
+        return us;
+    if (abs(us - THROTTLE_NEUTRAL_US) <= THROTTLE_NEUTRAL_RANGE_US)
+        return THROTTLE_NEUTRAL_US;
+    return us;
+}
+
 static int throttleApplyBrakeLimit(int us)
 {
     if (THROTTLE_MODE == tmCalibration
@@ -224,6 +278,7 @@ static void throttleForceTo(int us)
     s_Throttle.rampDurationMs = 0;
     s_Throttle.neutralDwellUntilMs = 0;
     servoSetUs(THROTTLE_OUTPUT_INDEX, us);
+    throttleRecordPeak(us);
 }
 
 // Shapes linear progress through the ramp into the configured curve. Input
@@ -241,6 +296,35 @@ static int32_t throttleShapeProgress(int32_t p, eThrottleRamp mode)
     // opposite, making its largest jump on the very first tick.)
     return (int32_t)(((int64_t)p * p) / THROTTLE_RAMP_SCALE);
 }
+
+// Called after every throttle write. Keeps the furthest-from-neutral output
+// seen, and the evidence that goes with it.
+static void throttleRecordPeak(int us)
+{
+    const int deviation = abs(us - THROTTLE_NEUTRAL_US);
+    if (deviation <= abs(s_Throttle.peakOutUs - THROTTLE_NEUTRAL_US))
+        return;
+    s_Throttle.peakOutUs = us;
+    s_Throttle.peakTargetUs = s_Throttle.targetUs;
+    s_Throttle.peakChannelUs = crsf.getChannel(CH_THROTTLE);
+    s_Throttle.peakAgeMs = crsf.msSinceChannels();
+    s_Throttle.peakAtMs = millis();
+}
+
+void throttleResetPeak()
+{
+    s_Throttle.peakOutUs = THROTTLE_NEUTRAL_US;
+    s_Throttle.peakTargetUs = THROTTLE_NEUTRAL_US;
+    s_Throttle.peakChannelUs = 0;
+    s_Throttle.peakAgeMs = 0;
+    s_Throttle.peakAtMs = 0;
+}
+
+int throttleGetPeakUs()        { return s_Throttle.peakOutUs; }
+int throttleGetPeakTargetUs()  { return s_Throttle.peakTargetUs; }
+int throttleGetPeakChannelUs() { return s_Throttle.peakChannelUs; }
+uint32_t throttleGetPeakAgeMs(){ return s_Throttle.peakAgeMs; }
+uint32_t throttleGetPeakAtMs() { return s_Throttle.peakAtMs; }
 
 int throttleGetOutputUs()
 {
@@ -270,7 +354,13 @@ void throttleUpdate()
 {
     const int32_t targetMilli = throttleUsToMilli(s_Throttle.targetUs);
     int32_t currentMilli = s_Throttle.currentMilliUs;
-    if (currentMilli == targetMilli)
+    // Not "already at target": at target AND the target is still current.
+    // Returning early on a stale target is exactly the case this has to
+    // handle, so the staleness test below has to be reached first.
+    if (currentMilli == targetMilli
+        && (THROTTLE_COMMAND_TIMEOUT_MS == 0
+            || crsf.msSinceChannels() <= THROTTLE_COMMAND_TIMEOUT_MS
+            || currentMilli == throttleUsToMilli(THROTTLE_NEUTRAL_US)))
         return;
 
     // Calibration mode: hand the stick straight to the ESC. Bypasses both
@@ -284,16 +374,45 @@ void throttleUpdate()
         const int calUs = throttleMilliToUs(targetMilli);
         if (calUs != g_OutputsUs[THROTTLE_OUTPUT_INDEX])
             servoSetUs(THROTTLE_OUTPUT_INDEX, calUs);
+        // Outside the guard on purpose: the peak is a property of the value
+        // commanded, not of whether the timer needed reprogramming for it.
+        throttleRecordPeak(calUs);
         return;
     }
 
     const uint32_t now = millis();
     const int32_t neutralMilli = throttleUsToMilli(THROTTLE_NEUTRAL_US);
 
+    // A target nobody has confirmed recently is not a command any more.
+    // Without this the ramp drives towards whatever was last set for the full
+    // CRSF_FAILSAFE_STAGE1_MS before the link is declared down -- long enough
+    // to put most of the throw into a car that is no longer being told
+    // anything. See THROTTLE_COMMAND_TIMEOUT_MS in config.h section 4.
+    //
+    // Aimed at neutral rather than forced there, so the car slows on its
+    // braking ramp instead of the output stepping. The failsafe still runs
+    // afterwards and still snaps it, as it should.
+    bool commandStale = false;
+    if (THROTTLE_COMMAND_TIMEOUT_MS != 0
+        && crsf.msSinceChannels() > THROTTLE_COMMAND_TIMEOUT_MS)
+    {
+        commandStale = true;
+        if (!s_Throttle.staleReported
+            && s_Throttle.currentMilliUs != neutralMilli)
+        {
+            s_Throttle.staleReported = true;
+            consolePrintln("Throttle: no fresh channels - coasting to neutral");
+        }
+    }
+    else
+    {
+        s_Throttle.staleReported = false;
+    }
+
     // Sitting out the post-reversal neutral hold. Treating neutral as the
     // target rather than returning early keeps everything below working on
     // one consistent notion of where the throttle is being asked to go.
-    int32_t holdTargetMilli = targetMilli;
+    int32_t holdTargetMilli = commandStale ? neutralMilli : targetMilli;
     if (s_Throttle.neutralDwellUntilMs != 0)
     {
         if ((int32_t)(now - s_Throttle.neutralDwellUntilMs) < 0)
@@ -420,6 +539,7 @@ void throttleUpdate()
     const int us = throttleMilliToUs(currentMilli);
     if (us != g_OutputsUs[THROTTLE_OUTPUT_INDEX])
         servoSetUs(THROTTLE_OUTPUT_INDEX, us);
+    throttleRecordPeak(us);
 }
 
 // --- Pre-alarm warning sweep --------------------------------------------
@@ -528,6 +648,90 @@ void servoSetUs(unsigned int servo, int usec)
     g_OutputsUs[servo] = usec;
 }
 
+// Rejects a stick reading that moved further in one frame than a hand could
+// move it. See STICK_MAX_STEP_US in config.h section 4.
+//
+// Channels 1-4 only, and deliberately: a switch is supposed to jump the
+// whole way at once, so applying this to one would refuse every flick of it.
+//
+// The previous reading is held for that frame rather than the new one being
+// clamped towards it. Clamping would let a run of corrupt frames walk the
+// value across the full range in steps that each pass the test, which is the
+// failure this exists to prevent.
+static int s_StickLastUs[4];
+static bool s_StickSeeded[4];
+static uint32_t s_StickRejects;
+
+void stickGateReset()
+{
+    for (unsigned int i = 0; i < 4; ++i)
+        s_StickSeeded[i] = false;
+}
+
+uint32_t stickGateRejects() { return s_StickRejects; }
+
+static int stickGate(int channel, int us)
+{
+    if (STICK_MAX_STEP_US <= 0 || channel < 1 || channel > 4)
+        return us;
+    const unsigned int i = (unsigned int)(channel - 1);
+    if (!s_StickSeeded[i])
+    {
+        s_StickSeeded[i] = true;
+        s_StickLastUs[i] = us;
+        return us;
+    }
+    if (abs(us - s_StickLastUs[i]) > STICK_MAX_STEP_US)
+    {
+        ++s_StickRejects;
+        return s_StickLastUs[i];      // hold, and judge the next frame on this
+    }
+    s_StickLastUs[i] = us;
+    return us;
+}
+
+// Median of the last three readings for one output, which is what makes a
+// lone corrupt sample disappear rather than merely be attenuated. See
+// CONTROL_MEDIAN_FILTER in config.h section 4.
+//
+// History is per output and is seeded on the first reading, so the filter
+// starts producing the real value immediately instead of ramping out of
+// zero. crsfLinkDown() clears it: blending a value from before a dropout
+// into the first values after one would be inventing an input nobody gave.
+static int s_MedianHistory[NUM_OUTPUTS][3];
+static uint8_t s_MedianCount[NUM_OUTPUTS];
+
+void controlFilterReset()
+{
+    for (unsigned int out = 0; out < NUM_OUTPUTS; ++out)
+        s_MedianCount[out] = 0;
+}
+
+static int controlFilter(unsigned int out, int us)
+{
+    if (!CONTROL_MEDIAN_FILTER || out >= NUM_OUTPUTS)
+        return us;
+
+    if (s_MedianCount[out] == 0)
+    {
+        s_MedianHistory[out][0] = us;
+        s_MedianHistory[out][1] = us;
+        s_MedianHistory[out][2] = us;
+        s_MedianCount[out] = 3;
+        return us;
+    }
+
+    s_MedianHistory[out][2] = s_MedianHistory[out][1];
+    s_MedianHistory[out][1] = s_MedianHistory[out][0];
+    s_MedianHistory[out][0] = us;
+
+    const int a = s_MedianHistory[out][0];
+    const int b = s_MedianHistory[out][1];
+    const int c = s_MedianHistory[out][2];
+    // Median of three without sorting or branching on a comparison chain.
+    return max(min(a, b), min(max(a, b), c));
+}
+
 static void packetChannels()
 {
     for (unsigned int out=0; out<NUM_OUTPUTS; ++out)
@@ -547,11 +751,11 @@ static void packetChannels()
 
         int usOutput;
         if (chInput > 0)
-            usOutput = crsf.getChannel(chInput);
+            usOutput = stickGate(chInput, crsf.getChannel(chInput));
         else
         {
             // if chInput is negative, invert the channel output
-            usOutput = crsf.getChannel(-chInput);
+            usOutput = stickGate(-chInput, crsf.getChannel(-chInput));
             // (1500 - usOutput) + 1500
             usOutput = 3000 - usOutput;
         }
@@ -568,11 +772,35 @@ static void packetChannels()
         // from the main loop. Driving it from here instead would tie the ramp
         // rate to the packet rate, which differs between CRSF and SBUS and
         // stops entirely on a dropout.
+        // Before the limits, the deadband and the ramps, so everything
+        // downstream works on a reading that has already had a lone bad
+        // sample taken out of it.
+        usOutput = controlFilter(out, usOutput);
+
         if (out == STEERING_OUTPUT_INDEX)
+        {
             usOutput = steeringApplyLimit(usOutput);
 
+            // Hold the servo where it is unless the command has moved far
+            // enough to be a real input. Without this, the few microseconds
+            // a receiver wanders between frames are forwarded as 70-140
+            // position changes a second and the wheels hunt. See
+            // STEERING_DEADBAND_US in config.h section 3.
+            //
+            // Compared against what was last SENT rather than against the
+            // previous channel reading, so repeated sub-threshold steps in
+            // the same direction cannot accumulate into a drift that is
+            // never reported -- the gap to the real command can never exceed
+            // the deadband.
+            if (STEERING_DEADBAND_US > 0
+                && abs(usOutput - g_OutputsUs[STEERING_OUTPUT_INDEX])
+                   <= STEERING_DEADBAND_US)
+                continue;
+        }
+
         if (out == THROTTLE_OUTPUT_INDEX)
-            s_Throttle.targetUs = throttleApplyBrakeLimit(usOutput);
+            s_Throttle.targetUs = throttleApplyBrakeLimit(
+                throttleApplyNeutralRange(usOutput));
         else
             servoSetUs(out, usOutput);
     }
@@ -603,6 +831,12 @@ static void crsfLinkDown()
 {
     digitalWrite(DPIN_LED, LOW ^ LED_INVERTED);
     s_ledState = false;
+
+    // Readings from before the dropout must not be blended into the ones
+    // after it, nor used to judge the step size of the first frame back:
+    // the stick really may be somewhere else by then.
+    controlFilterReset();
+    stickGateReset();
 
     // Perform the failsafe action
     for (unsigned int out=0; out<NUM_OUTPUTS; ++out)
