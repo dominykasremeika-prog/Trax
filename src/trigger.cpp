@@ -8,10 +8,22 @@
 #include "config.h"
 
 // The warning has to finish before the thing it is warning about happens.
-static_assert(ALARM_WARNING_MS < ALARM_SIGNAL_LOST_MS,
+// Only checked when the alarm is switched on at all: with ALARM_ENABLED false
+// these two describe a countdown that never runs, and the values are left
+// alone rather than having to be kept consistent.
+static_assert(!ALARM_ENABLED || ALARM_WARNING_MS < ALARM_SIGNAL_LOST_MS,
     "ALARM_WARNING_MS (config.h section 8) must be shorter than "
     "ALARM_SIGNAL_LOST_MS -- it is the last stretch of that countdown, not an "
     "extra delay before it. Set it to 0 to fire with no warning at all.");
+
+// A car sitting still reads 1g, so a threshold at or below that is not an
+// impact detector, it is an output that fires the moment the trigger arms.
+// The upper bound -- what the sensor can measure at all -- is checked beside
+// the range setting in flip.cpp, which is where that number is known.
+static_assert(!IMPACT_ENABLED || IMPACT_THRESHOLD_G > 1.0f,
+    "IMPACT_THRESHOLD_G (config.h section 7) must be above 1.0g -- gravity "
+    "alone reads 1.0g on a stationary car, so anything at or below it would "
+    "fire as soon as the trigger armed.");
 
 // If DPIN_TRIGGER isn't defined for this target, compile the feature out
 // entirely rather than guessing a pin -- see target.h.
@@ -58,6 +70,8 @@ static struct
     uint32_t fireOnSinceMs;  // 0 unless the fire channel is currently reading ON
 
     uint32_t bootMs;         // millis() at triggerSetup(), for the boot delay
+    bool bootSampleDone;     // the switches have been read at least once
+    bool switchLockout;      // a switch was found up. Never cleared. See below.
     uint32_t linkUpLastMs;   // last time the link was up, or boot if never
     uint32_t alarmTickMs;    // previous alarmUpdate() call, for measuring link-up time
     uint32_t linkUpTotalMs;  // total time the link has been up since boot
@@ -68,6 +82,9 @@ static struct
     float alarmRefRollDeg;
     float alarmRefTiltDeg;
     bool alarmLatched;       // stays set once fired, until the owner returns
+
+    bool impactLatched;      // a hit was taken while armed; held until disarmed
+    uint32_t impactReportMs; // last "Trigger: impact" console line, to hold a burst to one
 
     uint32_t pinHighSinceMs; // 0 unless a firing is currently in progress
     bool pulseLockedOut;     // max-on time used up; wait for the source to let go
@@ -84,6 +101,18 @@ static float angleDeltaDeg(float a, float b)
 // Returns true while the unattended alarm is calling for PB5 HIGH.
 static bool alarmUpdate(uint32_t now, bool linkOk)
 {
+    // The master switch, ahead of everything including the timekeeping. With
+    // the alarm off nothing here accrues, latches or warns, and the output is
+    // left entirely to the arm/fire switches -- which is what the rest of
+    // triggerUpdate() does with a constant false. See ALARM_ENABLED in
+    // config.h section 8; being constexpr, this folds the whole function away
+    // when it is false rather than running it to reach this line.
+    if (!ALARM_ENABLED)
+    {
+        g_Trigger.alarmWarning = false;
+        return false;
+    }
+
     // Total link-up time since boot, measured first so it accrues in every
     // state -- including during the boot grace period below, since time spent
     // bound is time spent bound whenever it happened. Stops accumulating once
@@ -212,6 +241,17 @@ static void alarmRestoreMonitoring(uint32_t now)
     g_Trigger.linkUpLastMs = now;
 }
 
+// The one way the session lockout is set. Both checks below funnel through
+// here so the flag can only ever be raised, never lowered, and so a second
+// check finding the same switch up does not print the line twice.
+static void triggerLockOut(const char *why)
+{
+    if (g_Trigger.switchLockout)
+        return;
+    g_Trigger.switchLockout = true;
+    consolePrintln(why);
+}
+
 static bool channelReadingValid(int us)
 {
     return us >= TRIGGER_CHANNEL_VALID_MIN_US && us <= TRIGGER_CHANNEL_VALID_MAX_US;
@@ -225,10 +265,50 @@ static void triggerSetPin(bool high)
     digitalWrite(DPIN_TRIGGER, high ? HIGH : LOW);
 }
 
+// The two blanket interlocks. Neither belongs to a path: they are properties
+// of the output itself, which is why they are tested here, in the one
+// function allowed to raise the pin, rather than anywhere a request is formed.
+// Nothing that wants PB5 HIGH can be written so as to miss them.
+//
+//   ARM_TIMER          nothing fires for the first stretch after power-up,
+//                      whoever is asking. Section 7 of config.h has the
+//                      reasoning; 0 removes it.
+//
+//   switchLockout      arm OR fire was found already ON at one of the two
+//                      moments that matter -- the first frame the firmware
+//                      ever sees, and the moment ARM_TIMER expires and the
+//                      output becomes live. Either way part of the firing
+//                      sequence was standing before anyone touched anything,
+//                      which is not a firing command: it is a transmitter put
+//                      away with a switch up, a switch knocked during the
+//                      wait, or a board that reset on its own.
+//                      Latched for the session; only a power cycle clears it.
+//
+// Both apply to the unattended alarm exactly as they apply to the switches.
+// The alarm is meant to be undefeatable from the transmitter, not
+// undefeatable full stop, and an output that must not fire must not fire.
+static bool triggerOutputPermitted(uint32_t now)
+{
+    if (g_Trigger.switchLockout)
+        return false;
+
+    if (ARM_TIMER != 0 && now - g_Trigger.bootMs < ARM_TIMER)
+        return false;
+
+    return true;
+}
+
 // The single point where the two paths' decision meets the maximum-on timer.
 // Everything that wants PB5 HIGH goes through here.
 static void triggerDrivePin(uint32_t now, bool want)
 {
+    // Barred outright. Downgraded to "not wanted" rather than returned on, so
+    // it takes the release path below and leaves the pulse timer reset and
+    // ready -- an ARM_TIMER that expires mid-request then gives the first
+    // firing its full length rather than the tail of one it never had.
+    if (!triggerOutputPermitted(now))
+        want = false;
+
     if (!want)
     {
         // Nothing is asking for the output any more. End the firing and
@@ -257,6 +337,10 @@ static void triggerDrivePin(uint32_t now, bool want)
         g_Trigger.pinHighSinceMs = 0;
         triggerSetPin(false);
         alarmRestoreMonitoring(now);
+        // The impact latch is released for the same reason the alarm is: the
+        // hit has had its firing. Left set it would be a request that never
+        // ends, and the next hit while still armed would go unanswered.
+        g_Trigger.impactLatched = false;
         return;
     }
 
@@ -281,6 +365,8 @@ void triggerSetup()
     g_Trigger.fireOnSinceMs = 0;
 
     g_Trigger.bootMs = millis();
+    g_Trigger.bootSampleDone = false;
+    g_Trigger.switchLockout = false;
     g_Trigger.linkUpLastMs = g_Trigger.bootMs;
     g_Trigger.alarmTickMs = g_Trigger.bootMs;
     g_Trigger.linkUpTotalMs = 0;
@@ -288,18 +374,30 @@ void triggerSetup()
     g_Trigger.alarmWarning = false;
     g_Trigger.alarmRefValid = false;
     g_Trigger.alarmLatched = false;
+    g_Trigger.impactLatched = false;
+    g_Trigger.impactReportMs = 0;
     g_Trigger.pinHighSinceMs = 0;
     g_Trigger.pulseLockedOut = false;
 }
 
 const char *triggerGetState()
 {
+    // Ahead of the link check: the lockout outlives any number of dropouts
+    // and reconnections, and is the one thing here worth knowing about even
+    // with nothing connected.
+    if (g_Trigger.switchLockout)
+        return "LOCKOUT";
     if (!crsf.isLinkUp()
         || !channelReadingValid(crsf.getChannel(CH_TRIGGER_ARM))
         || !channelReadingValid(crsf.getChannel(CH_TRIGGER_FIRE)))
         return "NOLINK";
     if (g_Trigger.pinHighSinceMs != 0)
         return "FIRING";
+    // Reported ahead of the arm state because it outranks it: the switches
+    // can be worked all the way through to armed-and-firing in here and the
+    // pin will not move, so ARMED would be describing the wrong thing.
+    if (ARM_TIMER != 0 && millis() - g_Trigger.bootMs < ARM_TIMER)
+        return "BOOTWAIT";
     switch (g_Trigger.armState)
     {
     case tasWaitForSafeStart: return "SAFESTART";
@@ -311,6 +409,36 @@ const char *triggerGetState()
 unsigned int triggerGetArmChannel()  { return CH_TRIGGER_ARM; }
 unsigned int triggerGetFireChannel() { return CH_TRIGGER_FIRE; }
 
+// One console line per hit over IMPACT_THRESHOLD_G, whatever became of it:
+// the reading, and either "firing" or the trigger state that stopped it.
+// That second form is the point. Every interlock on this path holds the pin
+// silently, so without it a wall that did nothing is indistinguishable from
+// a sensor that never saw the wall -- and the two are fixed in completely
+// different places. BOOTWAIT is ARM_TIMER, DISARMED and SAFESTART are the arm
+// switch, NOLINK is the receiver, LOCKOUT is a switch that was up at boot.
+//
+// Called after triggerDrivePin() so "firing" describes the pin, not the
+// intent. A crash is several samples over threshold in a row, so a burst is
+// held to one line: the reading reported is the first sample's, which is
+// generally the biggest anyway.
+static void impactReport(uint32_t now, float peakG)
+{
+    if (g_Trigger.impactReportMs != 0 && now - g_Trigger.impactReportMs < 250)
+        return;
+    g_Trigger.impactReportMs = (now != 0) ? now : 1;
+
+    consolePrintValue("Trigger: impact ", peakG, 1);
+    if (g_Trigger.impactLatched && g_Trigger.pinHighSinceMs != 0)
+    {
+        consolePrintln("g - firing");
+    }
+    else
+    {
+        consolePrint("g - not fired, trigger is ");
+        consolePrintln(triggerGetState());
+    }
+}
+
 bool triggerAlarmWarning()
 {
     return g_Trigger.alarmWarning;
@@ -320,9 +448,83 @@ void triggerUpdate()
 {
     const uint32_t now = millis();
 
+    // Taken every pass, ahead of anything that could return early, whether
+    // or not the trigger is armed. Taking it only when armed would leave a
+    // knock from ten minutes ago sitting in the peak, to fire the instant the
+    // arm switch confirmed -- the impact path may only ever answer a hit that
+    // happened while it was live.
+    const float impactPeakG = IMPACT_ENABLED ? flipTakeImpactPeakG() : 0.0f;
+    const bool impactHit = IMPACT_ENABLED && impactPeakG > IMPACT_THRESHOLD_G;
+
     const bool linkOk = crsf.isLinkUp();
     const int armUs = crsf.getChannel(CH_TRIGGER_ARM);
     const int fireUs = crsf.getChannel(CH_TRIGGER_FIRE);
+
+    // "Either switch on at boot" is decided here, from the first frame that
+    // carries usable positions for both of them. It cannot be decided in
+    // triggerSetup(): at that point there is no link and no channel data, so
+    // the earliest the switches can be read at all is the first valid frame
+    // after power-up, and that is what "at boot" has to mean.
+    //
+    // A model switched on next to a transmitter that is already up has this
+    // in hand within a second or two. One switched on with the transmitter
+    // off has it the moment the transmitter arrives -- later in wall-clock
+    // time, but still the first look the firmware has had, and the switches
+    // have been sitting up untouched that whole time either way.
+    //
+    // OR, not AND. Either switch alone being up at power-up is already a
+    // control that was left in the firing position by someone who then walked
+    // away from it, and the fire switch alone is the worse of the two: its
+    // confirm timer starts running on that first frame and never stops while
+    // it stays up, so without this the next deliberate arm would fire the
+    // output the instant it confirmed, with no separate pull of the trigger.
+    //
+    // A channel sitting in the dead band between the two thresholds reads as
+    // neither ON nor OFF and does not latch this. That is not a switch that
+    // has been left up; it is a switch that is not telling us anything, and
+    // the RC path already refuses to act on it.
+    //
+    // Set once and never cleared: see triggerOutputPermitted().
+    const bool switchDataUsable =
+        linkOk && channelReadingValid(armUs) && channelReadingValid(fireUs);
+    const bool aSwitchIsUp = switchDataUsable
+        && (switchReadsOn(armUs, TRIGGER_ARM_POLARITY)
+            || switchReadsOn(fireUs, TRIGGER_FIRE_POLARITY));
+
+    if (!g_Trigger.bootSampleDone && switchDataUsable)
+    {
+        g_Trigger.bootSampleDone = true;
+        if (aSwitchIsUp)
+            triggerLockOut("Trigger: arm or fire ON at boot - output locked "
+                "out for this session, power cycle to clear");
+    }
+
+    // The second look, ARM_TIMER_CHECK_MS wide, starting the moment ARM_TIMER
+    // expires -- which is the moment the output stops being unconditionally
+    // dead and becomes something the switches can drive.
+    //
+    // The boot check above cannot cover this. It samples the first frame after
+    // power-up and is then finished, so a switch flicked up part way through
+    // the wait passes it untouched and is sitting there, already past its
+    // confirm time, at the instant the output goes live. This is the check
+    // that the wait was actually spent with the switches down.
+    //
+    // Latches on the first ON seen anywhere in the window rather than on one
+    // held for all of it. A glitched packet landing in the ON band can
+    // therefore cost a power cycle -- which is the direction this feature is
+    // allowed to fail in, and the only one.
+    //
+    // With no usable channel data across the whole window the check simply
+    // does not fire. Nothing can reach the pin from the RC path without a link
+    // anyway, and the boot check has not yet run in that case, so it is still
+    // waiting to catch a switch that is up when one arrives.
+    if (ARM_TIMER_CHECK_MS != 0 && !g_Trigger.switchLockout && aSwitchIsUp)
+    {
+        const uint32_t sinceBoot = now - g_Trigger.bootMs;
+        if (sinceBoot >= ARM_TIMER && sinceBoot - ARM_TIMER < ARM_TIMER_CHECK_MS)
+            triggerLockOut("Trigger: arm or fire ON when ARM_TIMER expired - "
+                "output locked out for this session, power cycle to clear");
+    }
 
     // Runs before the link check below, because the alarm's whole job starts
     // exactly where the RC path gives up: with no link at all.
@@ -343,8 +545,14 @@ void triggerUpdate()
         g_Trigger.armOnSinceMs = 0;
         g_Trigger.armOffSinceMs = 0;
         g_Trigger.fireOnSinceMs = 0;
+        // The impact path is part of the RC path -- it needs ARMED, and ARMED
+        // needs a link -- so it goes down with it, and a hit landing during
+        // the dropout is not held over to fire on reconnect.
+        g_Trigger.impactLatched = false;
         // The alarm still gets its say: this branch is the unattended case.
         triggerDrivePin(now, alarmActive);
+        if (impactHit)
+            impactReport(now, impactPeakG);
         return;
     }
 
@@ -379,10 +587,45 @@ void triggerUpdate()
     const bool fireConfirmed = g_Trigger.fireOnSinceMs != 0
         && now - g_Trigger.fireOnSinceMs >= TRIGGER_CONFIRM_MS;
 
-    // Either path can drive the pin. They are deliberately independent: the
+    // Impact firing: a hit stands in for the fire switch, and for nothing
+    // else. It is only looked at in tasArmed, so everything it took to get
+    // there -- safe-start, the arm confirm, a live link -- is required of it
+    // by construction rather than by a second copy of the checks; and it is
+    // routed through triggerDrivePin() below like every other request, so
+    // ARM_TIMER and the lockout stand in front of it too. See IMPACT_ENABLED
+    // in config.h section 7.
+    //
+    // Latched rather than momentary because the hit itself is over in a
+    // sample or two, and held until the arm switch goes off: that is the
+    // operator's one deliberate action to silence it, and re-arming makes it
+    // live again. TRIGGER_MAX_HIGH_MS bounds it like everything else.
+    if (IMPACT_ENABLED)
+    {
+        if (g_Trigger.armState != tasArmed)
+        {
+            g_Trigger.impactLatched = false;
+        }
+        else if (impactHit)
+        {
+            g_Trigger.impactLatched = true;
+        }
+    }
+    const bool impactFire = IMPACT_ENABLED && g_Trigger.impactLatched;
+
+    // Any path can drive the pin. They are deliberately independent: the
     // alarm must not be defeatable from the switches, and the switches must
-    // keep working normally whether or not the alarm is armed.
-    triggerDrivePin(now, (g_Trigger.armState == tasArmed && fireConfirmed) || alarmActive);
+    // keep working normally whether or not the alarm is armed. With
+    // ALARM_ENABLED false alarmActive is a constant false, and with
+    // IMPACT_ENABLED false so is impactFire, leaving the switch term on its
+    // own.
+    //
+    // Every term still has to get past triggerOutputPermitted() inside
+    // triggerDrivePin() -- ARM_TIMER and the boot lockout are not part of
+    // this expression precisely so that they cannot be left out of it.
+    triggerDrivePin(now, (g_Trigger.armState == tasArmed && (fireConfirmed || impactFire))
+                         || alarmActive);
+    if (impactHit)
+        impactReport(now, impactPeakG);
 }
 
 #else // !DPIN_TRIGGER

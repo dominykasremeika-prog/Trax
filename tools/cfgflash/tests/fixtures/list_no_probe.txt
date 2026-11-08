@@ -1,0 +1,15 @@
+      -------------------------------------------------------------------
+                        STM32CubeProgrammer v2.16.0
+      -------------------------------------------------------------------
+
+=====  DFU Interface   =====
+
+No STM32 device in DFU mode connected
+
+===== STLink Interface =====
+
+Error: No ST-LINK detected!
+
+=====  UART Interface  =====
+
+Total number of available COM ports is 0

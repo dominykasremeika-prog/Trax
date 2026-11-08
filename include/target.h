@@ -12,6 +12,19 @@
     // different, genuinely free pin first.
     #define DPIN_TRIGGER    PB5
 
+    // Hardware selector pads, read once at boot. See config.h section 13 for
+    // what each one selects and src/hwconfig.cpp for how they are read.
+    // PB15/PB14 carry no ADC channel and no usable timer channel -- their only
+    // alternate function is SPI2, which nothing here uses -- so unlike almost
+    // every other free pin on this part they cost no future feature anything.
+    // Only defined for this target: they are equally free on CC3D and
+    // PURPLEPILL by pin function, but neither board is known to break PB14/PB15
+    // out to a pad that a jumper could reach, and a selector that cannot be
+    // soldered is worse than none. hwconfig.cpp compiles to the compile-time
+    // defaults wherever these are undefined.
+    #define PIN_CFG_PAD0    PB15
+    #define PIN_CFG_PAD1    PB14
+
 #elif defined(TARGET_CC3D)
     #define DPIN_LED        PB_3
     #define LED_INVERTED    1
@@ -30,6 +43,15 @@
 
 #if !defined(LED_INVERTED)
     #define LED_INVERTED    0
+#endif
+
+// Whether this board has the selector pads at all. Boards without them build
+// unchanged and run on the compile-time settings in config.h; nothing else
+// has to be #ifdef'd, because hwconfig.cpp keys off this one symbol.
+#if defined(PIN_CFG_PAD0) && defined(PIN_CFG_PAD1)
+    #define CFG_PADS_PRESENT 1
+#else
+    #define CFG_PADS_PRESENT 0
 #endif
 
 // The VBAT resistor divider is not defined here: VBAT_R1/VBAT_R2 are in

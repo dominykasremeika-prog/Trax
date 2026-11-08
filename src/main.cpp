@@ -8,6 +8,7 @@
 #include "flip.h"
 #include "knife.h"
 #include "trigger.h"
+#include "hwconfig.h"
 
 // Every tunable in this firmware lives in include/config.h -- receiver
 // protocol, channel assignment, steering direction and limits, throttle
@@ -28,7 +29,23 @@ void setup()
     // this treatment and the full arming/interlock design.
     triggerSetup();
 
-    if (!RECEIVER_TELEMETRY)
+    // Resolves the two selector pads (config.h section 13) into the values
+    // the calls below consume. After triggerSetup(), which owns the very
+    // first instant of boot, and before anything that reads the link.
+    hwConfigRead();
+
+    // Protocol BEFORE telemetry, and not the other way round.
+    // switchProtocol() ends in applyProtocolDefaults(), which resets
+    // _telemetryEnabled to whatever the incoming protocol wants -- so a
+    // setTelemetryEnabled(false) made before the switch is silently undone by
+    // it. This order is the only one that survives both pads being bridged.
+    //
+    // Nothing has been received yet, so tearing the port down and reopening
+    // it here costs nothing; doing it any later would mean changing the wire
+    // format underneath a parser that is mid-frame.
+    hwConfigApplyProtocol();
+
+    if (!hwConfigTelemetry())
         crsf.setTelemetryEnabled(false);
 
     CONSOLE_SERIAL.begin(CONSOLE_BAUD);
@@ -72,8 +89,9 @@ void loop()
     throttleUpdate();
 
     crsf.loop();
-    flipUpdate();     // orientation always; recovery only under asfFlip
-    flipStepServo();  // no-op unless the arm is the servo's owner
+    flipUpdate();      // orientation always; recovery only under asfFlip
+    flipStepServo();   // no-op unless the arm is the servo's owner
+    consolePrintImu(); // own-line sensor readout, if CONSOLE_ACCEL_OUTPUT asks for one
 
     crsf.loop();
     knifeUpdate();
@@ -88,4 +106,5 @@ void loop()
     crsf.loop();
     checkSerialIn();
     consolePrintChannels();
+    consoleDumpRaw(); // no-op unless a raw capture is armed and full
 }

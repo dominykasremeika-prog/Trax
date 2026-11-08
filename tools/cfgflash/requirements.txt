@@ -1,0 +1,11 @@
+# CFG-FLASH dependencies.
+#
+# PySide6 6.7.2 is the pinned version. It publishes cp39-cp312 wheels only, so
+# on a newer interpreter pip is allowed the oldest release that has wheels for
+# it. CFG-FLASH uses only API that is unchanged across 6.7 to 6.11
+# (QMainWindow, QThread, QProcess, QSS), so both branches behave identically.
+PySide6==6.7.2; python_version < "3.13"
+PySide6>=6.10; python_version >= "3.13"
+
+# Tests only; harmless to have installed alongside the app.
+pytest>=7.4

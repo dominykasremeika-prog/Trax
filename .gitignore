@@ -5,3 +5,13 @@
 .vscode/ipch
 .vscode
 *.code-workspace
+
+# CFG-FLASH runtime state: its virtualenv, saved settings, config.h backups
+# and presets. All machine-local; the tool itself is under tools/cfgflash.
+.cfgflash/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Stray R history file, nothing to do with this project.
+.Rhistory

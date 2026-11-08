@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Generates the alarm flowchart SVG.
 
-    python tools/gen_alarm_flowchart.py alarm-flowchart.svg [en|ru|plain|plain-ru]
+    python tools/gen_alarm_flowchart.py DOCUMENTATION/alarm-flowchart.svg [en|ru|plain|plain-ru]
 
 Layout is hand-placed rather than auto-routed so the reading order is a single
 top-to-bottom spine, with every branch that ends the pass exiting to the right
@@ -26,11 +26,11 @@ Per-language width and font-size overrides ("w_F", "fs_G", ...) exist because
 Russian runs longer than English; the text-fit check below reports exactly
 which block needs one.
 """
-import io
+import os
 import sys
 
-FONT = "Segoe UI, Helvetica Neue, Arial, sans-serif"
-MONO = "Consolas, Menlo, monospace"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from flowchart_lib import Diagram, C, FONT, MONO, read_config  # noqa: E402
 
 STRINGS = {}
 
@@ -44,6 +44,7 @@ STRINGS["en"] = {
     "yes": u"yes", "no": u"no",
 
     "n_A": [u"alarmUpdate()"],
+    "n_EN": [u"ALARM_ENABLED?"],
     "n_B": [u"Within ALARM_BOOT_DELAY_MS", u"of power-up?     10 min"],
     "n_C": [u"Link up?"],
     "n_D": [u"QUALIFIED?", u"5 min of link time earned"],
@@ -51,10 +52,15 @@ STRINGS["en"] = {
     "n_F": [u"downMs ≥ ALARM_SIGNAL_LOST_MS?", u"30 min"],
     "n_G": [u"Not latched, and inside the", u"final ALARM_WARNING_MS?   10 s"],
     "n_H": [u"downMs ≥ ALARM_MOTION_ARM_DELAY_MS?", u"60 s — let the car settle first"],
-    "n_I": [u"MPU6050 readings usable?"],
+    "n_I": [u"IMU readings usable?"],
     "n_J": [u"Reference pose captured?"],
     "n_L": [u"Any axis moved more than", u"ALARM_MOVEMENT_DEG?    30°"],
     "n_RET": [u"return  —  latched?"],
+    "n_X0_off": [u"no alarm, ever  —  this is", u"the default. The output obeys",
+                 u"the arm/fire switches alone"],
+    "n_X0_on": [u"no alarm, ever. The output", u"obeys the arm/fire switches",
+                u"alone. (Not this build — it's on)"],
+    "p2note": u"Asked by the alarm above or the arm/fire switches (trigger-flowchart.png)",
     "n_X1": [u"no alarm", u"nothing remembered yet"],
     "n_X2": [u"no alarm  —  reset all", u"turning the TX back on", u"is what silences it"],
     "n_X3": [u"no alarm  —  never driven,", u"so it has not been", u"left anywhere"],
@@ -75,9 +81,13 @@ STRINGS["en"] = {
                 (u"not throw away credit already earned.", 0)],
 
     "p2": u"What reaches the output pin",
+    "n_PB0A": [u"Session locked out?", u"a switch was found up"],
+    "n_PB0B": [u"Less than ARM_TIMER", u"since power-up?  5 min"],
     "n_PB1": [u"Anything asking", u"for the output?"],
     "n_PB2": [u"Held HIGH for 30 s", u"already?"],
     "n_PB3": [u"pin LOW · re-arm", u"countdown restarts"],
+    "n_PLK": [u"pin LOW", u"until power cycle"],
+    "n_PLB": [u"pin LOW"],
     "n_PN1": [u"pin LOW"],
     "n_PN2": [u"pin HIGH"],
 
@@ -107,6 +117,7 @@ STRINGS["ru"] = {
     "yes": u"да", "no": u"нет",
 
     "n_A": [u"alarmUpdate()"],
+    "n_EN": [u"ALARM_ENABLED?"],
     "n_B": [u"Прошло менее ALARM_BOOT_DELAY_MS", u"с момента включения?     10 мин"],
     "n_C": [u"Связь есть?"],
     "n_D": [u"QUALIFIED?", u"набрано 5 мин связи"],
@@ -114,10 +125,15 @@ STRINGS["ru"] = {
     "n_F": [u"downMs ≥ ALARM_SIGNAL_LOST_MS?", u"30 мин"],
     "n_G": [u"Не защёлкнуто, и идут последние", u"ALARM_WARNING_MS?   10 с"],
     "n_H": [u"downMs ≥ ALARM_MOTION_ARM_DELAY_MS?", u"60 с — дать машине успокоиться"],
-    "n_I": [u"Данные MPU6050 пригодны?"],
+    "n_I": [u"Данные IMU пригодны?"],
     "n_J": [u"Опорное положение снято?"],
     "n_L": [u"Любая ось отклонилась больше", u"ALARM_MOVEMENT_DEG?    30°"],
     "n_RET": [u"возврат  —  защёлкнуто?"],
+    "n_X0_off": [u"тревоги не будет никогда —", u"это значение по умолчанию.",
+                 u"Выход слушает только тумблеры"],
+    "n_X0_on": [u"тревоги не будет никогда.", u"Выход слушает только тумблеры.",
+                u"(Не эта сборка — тревога вкл.)"],
+    "p2note": u"Запрос идёт от тревоги выше или от тумблеров (trigger-flowchart-ru.png)",
     "n_X1": [u"тревоги нет", u"запоминать ещё нечего"],
     "n_X2": [u"тревоги нет  —  сброс всего", u"включить передатчик —", u"это и отключает тревогу"],
     "n_X3": [u"тревоги нет  —  не ездили,", u"значит машину нигде", u"не оставляли"],
@@ -138,9 +154,13 @@ STRINGS["ru"] = {
                 (u"обрыв связи не обнуляет накопленное.", 0)],
 
     "p2": u"Что доходит до выходного вывода",
+    "n_PB0A": [u"Сеанс заблокирован?", u"тумблер был поднят"],
+    "n_PB0B": [u"Прошло менее ARM_TIMER", u"с включения?    5 мин"],
     "n_PB1": [u"Кто-нибудь запрашивает", u"выход?"],
     "n_PB2": [u"Уже держится 30 с", u"во включённом?"],
     "n_PB3": [u"вывод LOW · перевзвод", u"отсчёт начинается заново"],
+    "n_PLK": [u"вывод LOW", u"до передёргивания питания"],
+    "n_PLB": [u"вывод LOW"],
     "n_PN1": [u"вывод LOW"],
     "n_PN2": [u"вывод HIGH"],
 
@@ -183,6 +203,7 @@ STRINGS["plain"] = {
     "yes": u"yes", "no": u"no",
 
     "n_A": [u"The car runs this check many times a second"],
+    "n_EN": [u"Has the alarm been switched", u"on for this car?"],
     "n_B": [u"Has the car been switched on", u"for less than 10 minutes?"],
     "n_C": [u"Is the remote switched on", u"and in range?"],
     "n_D": [u"Has the car ever been driven?", u"(5 minutes connected, added up)"],
@@ -194,6 +215,11 @@ STRINGS["plain"] = {
     "n_J": [u"Has the resting position", u"been remembered?"],
     "n_L": [u"Has the car tilted or turned", u"more than 30° since then?"],
     "n_RET": [u"Done  —  is the alarm on?"],
+    "n_X0_off": [u"no alarm, ever — and this is", u"how the car is set up today.",
+                 u"The output obeys the switches"],
+    "n_X0_on": [u"no alarm, ever. The output", u"obeys the switches alone.",
+                u"(Not how the car is set up today)"],
+    "p2note": u"By the alarm above, or the remote's switches — trigger-flowchart-plain.png",
     "n_X1": [u"no alarm yet", u"still warming up"],
     "n_X2": [u"no alarm — everything resets", u"switching the remote on", u"is what shuts it up"],
     "n_X3": [u"no alarm — it was never", u"driven, so it was never", u"left anywhere"],
@@ -214,9 +240,13 @@ STRINGS["plain"] = {
                 (u"signal for a moment does not wipe out the credit.", 0)],
 
     "p2": u"What actually reaches the output",
+    "n_PB0A": [u"Was a switch found up", u"at switch-on or 5 min?"],
+    "n_PB0B": [u"Has the car been on", u"less than 5 minutes?"],
     "n_PB1": [u"Is anything asking", u"for the output?"],
     "n_PB2": [u"Has it been on for", u"30 seconds already?"],
     "n_PB3": [u"output off · re-arms", u"countdown starts again"],
+    "n_PLK": [u"output off", u"until switched off and on"],
+    "n_PLB": [u"output off"],
     "n_PN1": [u"output off"],
     "n_PN2": [u"output on"],
 
@@ -249,6 +279,7 @@ STRINGS["plain-ru"] = {
     "yes": u"да", "no": u"нет",
 
     "n_A": [u"Машина проверяет это много раз в секунду"],
+    "n_EN": [u"Сигнализация на этой", u"машине включена?"],
     "n_B": [u"Машина включена", u"меньше 10 минут назад?"],
     "n_C": [u"Пульт включён", u"и в зоне приёма?"],
     "n_D": [u"На машине вообще ездили?", u"(5 минут связи, суммарно)"],
@@ -260,6 +291,11 @@ STRINGS["plain-ru"] = {
     "n_J": [u"Положение покоя", u"уже запомнено?"],
     "n_L": [u"Машина наклонилась или повернулась", u"больше чем на 30° с тех пор?"],
     "n_RET": [u"Конец  —  тревога включена?"],
+    "n_X0_off": [u"тревоги не будет никогда —", u"и именно так машина настроена",
+                 u"сегодня. Выход слушает тумблеры"],
+    "n_X0_on": [u"тревоги не будет никогда.", u"Выход слушает только тумблеры.",
+                u"(Сегодня машина настроена иначе)"],
+    "p2note": u"От тревоги выше или от тумблеров пульта — trigger-flowchart-plain-ru.png",
     "n_X1": [u"тревоги пока нет", u"машина ещё прогревается"],
     "n_X2": [u"тревоги нет — всё сбрасывается", u"включить пульт —", u"это её и выключает"],
     "n_X3": [u"тревоги нет — на ней", u"не ездили, значит нигде", u"и не оставляли"],
@@ -280,9 +316,13 @@ STRINGS["plain-ru"] = {
                 (u"короткий обрыв связи не обнуляет накопленное.", 0)],
 
     "p2": u"Что на самом деле доходит до выхода",
+    "n_PB0A": [u"Тумблер был поднят", u"при вкл. или на 5 мин?"],
+    "n_PB0B": [u"Машина включена", u"меньше 5 минут назад?"],
     "n_PB1": [u"Кто-нибудь просит", u"включить выход?"],
     "n_PB2": [u"Он уже включён", u"30 секунд?"],
     "n_PB3": [u"выход выключен · перевзвод", u"отсчёт начинается заново"],
+    "n_PLK": [u"выход выключен", u"до выкл./вкл. машины"],
+    "n_PLB": [u"выход выключен"],
     "n_PN1": [u"выход выключен"],
     "n_PN2": [u"выход включён"],
 
@@ -304,367 +344,171 @@ STRINGS["plain-ru"] = {
     "fs_p3v": 13,
 }
 
-C = dict(
-    bg="#f7f7f5", ink="#16110c", muted="#6b625a", line="#4a423b",
-    term="#2f2a24", termtx="#ffffff",
-    proc="#e6edf5", procst="#5b7ea6",
-    dec="#fdf0d5", decst="#c2913c",
-    stop="#e2ece2", stopst="#6f9070",
-    fire="#f8dbd6", firest="#b04b3a",
-    warn="#fbe4c4", warnst="#c9822f",
-    panel="#ffffff", panelst="#dcd6ce",
-)
-
 OUT = sys.argv[1]
 LANG = sys.argv[2] if len(sys.argv) > 2 else "en"
 S = STRINGS[LANG]
 
-nodes, edges, texts, panels, legend, bands = [], [], [], [], [], []
-PROBLEMS = []
-
-
-def esc(t):
-    return t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-
-
-def tw(s, fs):
-    return len(s) * fs * 0.545
-
-
-def BAND(x, y, w, h, title, fill):
-    """A tinted region behind a group of blocks. Without these the single
-    top-to-bottom column reads as one sequence, which makes the movement watch
-    look as though it only starts once the signal-loss countdown has expired.
-    It does not: both groups are evaluated on every pass."""
-    bands.append((x, y, w, h, title, fill))
-
-
-class N(object):
-    def __init__(self, nid, kind, cx, cy, w, h, lines, fs=15):
-        w = S.get("w_" + nid, w)
-        fs = S.get("fs_" + nid, fs)
-        self.id, self.kind = nid, kind
-        self.cx, self.cy, self.w, self.h = cx, cy, w, h
-        self.lines, self.fs = lines, fs
-        nodes.append(self)
-        avail = w * 0.58 if kind == "dec" else w - 28
-        for L in lines:
-            if tw(L, fs) > avail:
-                PROBLEMS.append("TEXT OVERFLOW %s: %r needs %.0f, has %.0f (set w_%s)"
-                                % (nid, L, tw(L, fs), avail, nid))
-
-    def box(self):
-        return (self.cx - self.w / 2.0, self.cy - self.h / 2.0,
-                self.cx + self.w / 2.0, self.cy + self.h / 2.0)
-
-    def T(self):
-        return (self.cx, self.cy - self.h / 2.0)
-
-    def B(self):
-        return (self.cx, self.cy + self.h / 2.0)
-
-    def L(self):
-        return (self.cx - self.w / 2.0, self.cy)
-
-    def R(self):
-        return (self.cx + self.w / 2.0, self.cy)
-
-
-def E(pts, label=None, lx=0, ly=0):
-    edges.append((pts, label, lx, ly))
-
-
-def TX(x, y, s, fs=15, fill=None, anchor="start", weight="400", font=FONT):
-    texts.append((x, y, s, fs, fill or C["ink"], anchor, weight, font))
-
-
-def PANEL(x, y, w, h, title):
-    panels.append((x, y, w, h, title))
-
-
+W, HT = 1990, 2110
+DG = Diagram(S, LANG, W, HT)
 YES, NO = S["yes"], S["no"]
+
+# The values printed on this diagram are written into STRINGS by hand, in four
+# registers, so they cannot be substituted automatically without rewriting
+# every sentence they sit in. What CAN be done is refuse to build a diagram
+# that no longer matches the firmware: every number the strings assume is
+# listed here against the constant it came from, and a config.h that says
+# otherwise fails the build with both values named. The trigger diagram
+# (gen_trigger_flowchart.py) takes the other approach and formats its values
+# from config.h directly.
+V = read_config()
+ASSUMED = {
+    "ALARM_BOOT_DELAY_MS":       600000,   # "10 min"
+    "ALARM_LINK_QUALIFY_MS":     300000,   # "5 min"
+    "ALARM_SIGNAL_LOST_MS":     1800000,   # "30:00"
+    "ALARM_WARNING_MS":           10000,   # "10 s", "29:50"
+    "ALARM_MOTION_ARM_DELAY_MS":  60000,   # "60 s"
+    "ALARM_MOVEMENT_DEG":            30,   # "30°"
+    "ARM_TIMER":                 300000,   # "5 min"
+    "TRIGGER_MAX_HIGH_MS":        30000,   # "30 s", "30:30"
+}
+for k, want in ASSUMED.items():
+    have = V[k]
+    if have != want:
+        DG.PROBLEMS.append("CONFIG DRIFT: %s is %r in config.h but the diagram "
+                           "strings assume %r -- update STRINGS in this file" % (k, have, want))
+
+# The alarm-off branch says whether it is how this build is set, so that
+# claim follows ALARM_ENABLED rather than being a sentence someone has to
+# remember to flip.
+S["n_X0"] = S["n_X0_on"] if V["ALARM_ENABLED"] else S["n_X0_off"]
 
 # ===================== MAIN COLUMN =====================
 # RC sits far enough right of the widest diamond to leave room for a label.
 SP, RC, RAIL, ROUT = 560, 1045, 120, 1250
 
-TX(60, 66, S["title"], 31, C["ink"], weight="600")
+DG.TX(60, 66, S["title"], 31, C["ink"], weight="600")
 # The subtitle is monospaced where it names a source file, and proportional
 # where it is a plain sentence -- mono on prose reads as a code fragment.
-TX(60, 96, S["sub"], 16, C["muted"], font=MONO if S.get("sub_mono", True) else FONT)
-TX(60, 122, S["note"], 16, C["ink"])
+DG.TX(60, 96, S["sub"], 16, C["muted"], font=MONO if S.get("sub_mono", True) else FONT)
+DG.TX(60, 122, S["note"], 16, C["ink"])
 
-BAND(88, 796, 1182, 344, S["band1"], "#f0eade")
-BAND(88, 1152, 1182, 630, S["band2"], "#e6eef0")
+DG.BAND(88, 952, 1182, 344, S["band1"], "#f0eade")
+DG.BAND(88, 1308, 1182, 630, S["band2"], "#e6eef0")
 
-A = N("A", "term", SP, 160, 470, 56, S["n_A"], 17)
-B = N("B", "dec", SP, 300, 490, 110, S["n_B"])
-Cc = N("C", "dec", SP, 456, 490, 102, S["n_C"], 17)
-D = N("D", "dec", SP, 612, 510, 114, S["n_D"])
-Ee = N("E", "proc", SP, 742, 450, 54, S["n_E"])
-F = N("F", "dec", SP, 880, 530, 116, S["n_F"])
-G = N("G", "dec", SP, 1050, 560, 126, S["n_G"])
-H = N("H", "dec", SP, 1226, 560, 126, S["n_H"], 14)
-Ii = N("I", "dec", SP, 1384, 500, 106, S["n_I"], 16)
-J = N("J", "dec", SP, 1536, 500, 106, S["n_J"], 16)
-Ll = N("L", "dec", SP, 1694, 540, 116, S["n_L"])
-R = N("RET", "term", SP, 1850, 470, 56, S["n_RET"], 17)
+# EN is the master switch, and it is first for a reason: with ALARM_ENABLED
+# false -- which is the shipped default -- alarmUpdate() returns before it
+# touches anything at all, so none of the state below is even kept up to date.
+A = DG.N("A", "term", SP, 160, 470, 56, S["n_A"], 17)
+EN = DG.N("EN", "dec", SP, 300, 490, 96, S["n_EN"], 17)
+B = DG.N("B", "dec", SP, 456, 490, 110, S["n_B"])
+Cc = DG.N("C", "dec", SP, 612, 490, 102, S["n_C"], 17)
+D = DG.N("D", "dec", SP, 768, 510, 114, S["n_D"])
+Ee = DG.N("E", "proc", SP, 898, 450, 54, S["n_E"])
+F = DG.N("F", "dec", SP, 1036, 530, 116, S["n_F"])
+G = DG.N("G", "dec", SP, 1206, 560, 126, S["n_G"])
+H = DG.N("H", "dec", SP, 1382, 560, 126, S["n_H"], 14)
+Ii = DG.N("I", "dec", SP, 1540, 500, 106, S["n_I"], 16)
+J = DG.N("J", "dec", SP, 1692, 500, 106, S["n_J"], 16)
+Ll = DG.N("L", "dec", SP, 1850, 540, 116, S["n_L"])
+R = DG.N("RET", "term", SP, 2006, 470, 56, S["n_RET"], 17)
 
-X1 = N("X1", "stop", RC, 300, 310, 74, S["n_X1"], 14)
-X2 = N("X2", "stop", RC, 456, 310, 90, S["n_X2"], 13)
-X3 = N("X3", "stop", RC, 612, 310, 90, S["n_X3"], 13)
-LA = N("LA", "fire", RC, 880, 310, 74, S["n_LA"], 14)
-WA = N("WA", "warn", RC, 1050, 310, 82, S["n_WA"], 13)
-CP = N("CP", "proc", RC, 1536, 310, 74, S["n_CP"], 13)
-L2 = N("L2", "fire", RC, 1694, 310, 74, S["n_L2"], 14)
+X0 = DG.N("X0", "stop", RC, 300, 310, 90, S["n_X0"], 13)
+X1 = DG.N("X1", "stop", RC, 456, 310, 74, S["n_X1"], 14)
+X2 = DG.N("X2", "stop", RC, 612, 310, 90, S["n_X2"], 13)
+X3 = DG.N("X3", "stop", RC, 768, 310, 90, S["n_X3"], 13)
+LA = DG.N("LA", "fire", RC, 1036, 310, 74, S["n_LA"], 14)
+WA = DG.N("WA", "warn", RC, 1206, 310, 82, S["n_WA"], 13)
+CP = DG.N("CP", "proc", RC, 1692, 310, 74, S["n_CP"], 13)
+L2 = DG.N("L2", "fire", RC, 1850, 310, 74, S["n_L2"], 14)
 
-for a, b in [(A, B), (B, Cc), (Cc, D), (D, Ee), (Ee, F), (F, G)]:
-    E([a.B(), b.T()])
+for a, b in [(A, EN), (EN, B), (B, Cc), (Cc, D), (D, Ee), (Ee, F), (F, G)]:
+    DG.E([a.B(), b.T()])
 for a, b in [(H, Ii), (Ii, J), (J, Ll)]:
-    E([a.B(), b.T()])
-E([Ll.B(), R.T()])
+    DG.E([a.B(), b.T()])
+DG.E([Ll.B(), R.T()])
 
-E([B.R(), X1.L()], YES, 6, -12)
-E([Cc.R(), X2.L()], YES, 6, -12)
-E([D.R(), X3.L()], NO, 6, -12)
-E([F.R(), LA.L()], YES, 6, -12)
-E([G.R(), WA.L()], YES, 6, -12)
-E([J.R(), CP.L()], NO, 6, -12)
-E([Ll.R(), L2.L()], YES, 6, -12)
+DG.E([EN.R(), X0.L()], NO, 6, -12)
+DG.E([B.R(), X1.L()], YES, 6, -12)
+DG.E([Cc.R(), X2.L()], YES, 6, -12)
+DG.E([D.R(), X3.L()], NO, 6, -12)
+DG.E([F.R(), LA.L()], YES, 6, -12)
+DG.E([G.R(), WA.L()], YES, 6, -12)
+DG.E([J.R(), CP.L()], NO, 6, -12)
+DG.E([Ll.R(), L2.L()], YES, 6, -12)
 
-# One label per downward spine branch, in node order: B C D F G H I J.
+# One label per downward spine branch, in node order: EN B C D F G H I J.
 # J's is YES and not NO: the sideways branch out of J is the one that means
 # "no reference yet, go and capture one", so the branch that carries on down
 # to the movement comparison is the case where a reference already exists.
-for y, lab in [(366, NO), (522, NO), (676, YES), (948, NO),
-               (1128, NO), (1320, YES), (1450, YES), (1602, YES)]:
-    TX(SP + 14, y, lab, 14, C["muted"])
+for y, lab in [(366, YES), (522, NO), (678, NO), (832, YES), (1104, NO),
+               (1284, NO), (1476, YES), (1606, YES), (1758, YES)]:
+    DG.TX(SP + 14, y, lab, 14, C["muted"])
 
-MERGE = 1140
-E([LA.R(), (ROUT, 880), (ROUT, MERGE), (SP, MERGE), (SP, H.T()[1])])
-E([WA.B(), (RC, MERGE), (SP, MERGE), (SP, H.T()[1])])
-E([G.B(), (SP, H.T()[1])])
+MERGE = 1296
+DG.E([LA.R(), (ROUT, 1036), (ROUT, MERGE), (SP, MERGE), (SP, H.T()[1])])
+DG.E([WA.B(), (RC, MERGE), (SP, MERGE), (SP, H.T()[1])])
+DG.E([G.B(), (SP, H.T()[1])])
 
-YR = 1850
-E([H.L(), (RAIL, 1226), (RAIL, YR), R.L()], NO, -40, -12)
-E([Ii.L(), (RAIL, 1384)], NO, -40, -12)
-E([Ll.L(), (RAIL, 1694)], NO, -40, -12)
-E([CP.B(), (RC, 1602), (ROUT, 1602), (ROUT, YR), R.R()])
-E([L2.B(), (RC, YR), R.R()])
+YR = 2006
+DG.E([H.L(), (RAIL, 1382), (RAIL, YR), R.L()], NO, -40, -12)
+DG.E([Ii.L(), (RAIL, 1540)], NO, -40, -12)
+DG.E([Ll.L(), (RAIL, 1850)], NO, -40, -12)
+DG.E([CP.B(), (RC, 1758), (ROUT, 1758), (ROUT, YR), R.R()])
+DG.E([L2.B(), (RC, YR), R.R()])
 
 # ===================== SIDEBAR =====================
 SX, SW = 1330, 600
 
-PANEL(SX, 130, SW, 272, S["p1"])
+DG.PANEL(SX, 130, SW, 272, S["p1"])
 for i, (l, strong) in enumerate(S["p1lines"]):
-    TX(SX + 26, 200 + i * 22, l, 14, C["ink"] if strong else C["muted"])
+    DG.TX(SX + 26, 200 + i * 22, l, 14, C["ink"] if strong else C["muted"])
 
-PANEL(SX, 424, SW, 404, S["p2"])
-PB1 = N("PB1", "dec", SX + 160, 530, 280, 80, S["n_PB1"], 14)
-PB2 = N("PB2", "dec", SX + 160, 652, 280, 84, S["n_PB2"], 14)
-PB3 = N("PB3", "term", SX + 160, 776, 290, 58, S["n_PB3"], 14)
-PN1 = N("PN1", "stop", SX + 480, 530, 170, 48, S["n_PN1"], 15)
-PN2 = N("PN2", "fire", SX + 480, 652, 170, 48, S["n_PN2"], 15)
-E([PB1.R(), PN1.L()], NO, 34, -8)
-E([PB2.R(), PN2.L()], NO, 34, -8)
-E([PB1.B(), PB2.T()], YES, 10, 22)
-E([PB2.B(), PB3.T()], YES, 10, 22)
+# PB0A and PB0B are the two blanket interlocks from config.h section 7. They
+# are drawn here, ahead of everything, because they gate the OUTPUT rather than
+# either path into it -- so they apply to the alarm exactly as they apply to
+# the arm/fire switches, and neither the main column above nor the switches can
+# reach the pin without passing them first.
+DG.PANEL(SX, 424, SW, 666, S["p2"])
+# PB1's "anything asking" has two possible askers, and only one of them is
+# drawn on this sheet. The other -- the arm/fire switches -- has its own
+# diagram, and this is the line that says so.
+DG.TX(SX + 26, 1076, S["p2note"], 13, C["muted"])
+PB0A = DG.N("PB0A", "dec", SX + 165, 530, 300, 80, S["n_PB0A"], 14)
+PB0B = DG.N("PB0B", "dec", SX + 165, 652, 300, 80, S["n_PB0B"], 14)
+PB1 = DG.N("PB1", "dec", SX + 165, 774, 300, 80, S["n_PB1"], 14)
+PB2 = DG.N("PB2", "dec", SX + 165, 896, 300, 84, S["n_PB2"], 14)
+PB3 = DG.N("PB3", "term", SX + 165, 1020, 290, 58, S["n_PB3"], 14)
+PLK = DG.N("PLK", "stop", SX + 478, 530, 210, 52, S["n_PLK"], 13)
+PLB = DG.N("PLB", "stop", SX + 478, 652, 210, 48, S["n_PLB"], 15)
+PN1 = DG.N("PN1", "stop", SX + 478, 774, 210, 48, S["n_PN1"], 15)
+PN2 = DG.N("PN2", "fire", SX + 478, 896, 210, 48, S["n_PN2"], 15)
+DG.E([PB0A.R(), PLK.L()], YES, 20, -8)
+DG.E([PB0B.R(), PLB.L()], YES, 20, -8)
+DG.E([PB1.R(), PN1.L()], NO, 20, -8)
+DG.E([PB2.R(), PN2.L()], NO, 20, -8)
+DG.E([PB0A.B(), PB0B.T()], NO, 10, 22)
+DG.E([PB0B.B(), PB1.T()], NO, 10, 22)
+DG.E([PB1.B(), PB2.T()], YES, 10, 22)
+DG.E([PB2.B(), PB3.T()], YES, 10, 22)
 
-PANEL(SX, 852, SW, 424, S["p3"])
+DG.PANEL(SX, 1096, SW, 424, S["p3"])
 for i, (t, d, strong) in enumerate(S["p3rows"]):
-    y = 924 + i * 42
-    TX(SX + 26, y, t, 14, C["ink"], weight="600", font=MONO)
-    TX(SX + 172, y, d, S.get("fs_p3v", 14), C["ink"] if strong else C["muted"],
+    y = 1168 + i * 42
+    DG.TX(SX + 26, y, t, 14, C["ink"], weight="600", font=MONO)
+    DG.TX(SX + 172, y, d, S.get("fs_p3v", 14), C["ink"] if strong else C["muted"],
        weight="600" if strong else "400")
 for i, l in enumerate(S["p3foot"]):
-    TX(SX + 26, 1220 + i * 22, l, 14, C["ink"])
+    DG.TX(SX + 26, 1464 + i * 22, l, 14, C["ink"])
 
-PANEL(SX, 1300, SW, 176, S["p4"])
+DG.PANEL(SX, 1544, SW, 176, S["p4"])
 for i, (k, lab) in enumerate(zip(["term", "proc", "dec", "stop", "fire", "warn"], S["legend"])):
     lx = SX + 34 + (i % 2) * 292
-    ly = 1374 + (i // 2) * 40
-    legend.append((lx, ly, k))
-    TX(lx + 60, ly + 5, lab, 14, C["ink"])
+    ly = 1618 + (i // 2) * 40
+    DG.LEGEND(lx, ly, k)
+    DG.TX(lx + 60, ly + 5, lab, 14, C["ink"])
 
-# ===================== EMIT =====================
-W, HT = 1990, 1950
-o = []
-o.append('<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d">'
-         % (W, HT, W, HT))
-o.append('<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" '
-         'markerHeight="7" orient="auto-start-reverse">'
-         '<path d="M0,0 L10,5 L0,10 z" fill="%s"/></marker></defs>' % C["line"])
-o.append('<rect width="%d" height="%d" fill="%s"/>' % (W, HT, C["bg"]))
-
-for (bx, by, bw, bh, bt, bf) in bands:
-    o.append('<rect x="%d" y="%d" width="%d" height="%d" rx="18" fill="%s"/>' % (bx, by, bw, bh, bf))
-    o.append('<text x="%d" y="%d" font-size="16" font-weight="700" fill="%s" '
-             'font-family="%s" letter-spacing="1.2">%s</text>'
-             % (bx + 18, by + 30, C["muted"], FONT, esc(bt)))
-
-for (px, py, pw, ph, pt) in panels:
-    o.append('<rect x="%d" y="%d" width="%d" height="%d" rx="14" fill="%s" stroke="%s"/>'
-             % (px, py, pw, ph, C["panel"], C["panelst"]))
-    o.append('<text x="%d" y="%d" font-size="17" font-weight="600" fill="%s" font-family="%s">%s</text>'
-             % (px + 26, py + 38, C["ink"], FONT, esc(pt)))
-
-FILL = {"term": (C["term"], C["term"], C["termtx"]),
-        "proc": (C["proc"], C["procst"], C["ink"]),
-        "dec": (C["dec"], C["decst"], C["ink"]),
-        "stop": (C["stop"], C["stopst"], C["ink"]),
-        "fire": (C["fire"], C["firest"], C["ink"]),
-        "warn": (C["warn"], C["warnst"], C["ink"])}
-
-for n in nodes:
-    f, s, tc = FILL[n.kind]
-    x0, y0, x1, y1 = n.box()
-    if n.kind == "dec":
-        o.append('<polygon points="%.0f,%.0f %.0f,%.0f %.0f,%.0f %.0f,%.0f" fill="%s" '
-                 'stroke="%s" stroke-width="2"/>'
-                 % (n.cx, y0, x1, n.cy, n.cx, y1, x0, n.cy, f, s))
-    else:
-        rx = n.h / 2.0 if n.kind == "term" else 10
-        o.append('<rect x="%.0f" y="%.0f" width="%.0f" height="%.0f" rx="%.0f" fill="%s" '
-                 'stroke="%s" stroke-width="2"/>' % (x0, y0, n.w, n.h, rx, f, s))
-    k = len(n.lines)
-    for i, L in enumerate(n.lines):
-        y = n.cy + (i - (k - 1) / 2.0) * (n.fs + 5) + n.fs * 0.35
-        wt = "600" if (i == 0 and n.kind in ("fire", "warn", "term")) else "400"
-        o.append('<text x="%.0f" y="%.0f" font-size="%d" fill="%s" text-anchor="middle" '
-                 'font-weight="%s" font-family="%s">%s</text>'
-                 % (n.cx, y, n.fs, tc, wt, FONT, esc(L)))
-
-for x, y, k in legend:
-    f, s, _ = FILL[k]
-    o.append('<rect x="%d" y="%d" width="46" height="24" rx="9" fill="%s" stroke="%s" '
-             'stroke-width="2"/>' % (x, y - 14, f, s))
-
-for pts, lab, lx, ly in edges:
-    d = "M " + " L ".join("%.0f,%.0f" % (p[0], p[1]) for p in pts)
-    o.append('<path d="%s" fill="none" stroke="%s" stroke-width="2.2" marker-end="url(#ar)"/>'
-             % (d, C["line"]))
-    if lab:
-        o.append('<text x="%.0f" y="%.0f" font-size="14" fill="%s" font-family="%s">%s</text>'
-                 % (pts[0][0] + lx, pts[0][1] + ly, C["muted"], FONT, esc(lab)))
-
-for x, y, s, fs, fill, anc, wt, fnt in texts:
-    o.append('<text x="%.0f" y="%.0f" font-size="%d" fill="%s" text-anchor="%s" font-weight="%s" '
-             'font-family="%s">%s</text>' % (x, y, fs, fill, anc, wt, fnt, esc(s)))
-o.append('</svg>')
-
-# ===================== SELF-CHECKS =====================
-for i in range(len(nodes)):
-    for j in range(i + 1, len(nodes)):
-        a, b = nodes[i].box(), nodes[j].box()
-        if a[0] < b[2] - 4 and b[0] < a[2] - 4 and a[1] < b[3] - 4 and b[1] < a[3] - 4:
-            PROBLEMS.append("OVERLAP %s / %s" % (nodes[i].id, nodes[j].id))
-
-
-def hits(n, r):
-    """Does rect r (x0,y0,x1,y1) touch the drawn area of node n?
-
-    A diamond is modelled properly rather than by its bounding box: at a
-    vertical distance dy from the centre its half-width is a*(1 - dy/b), so a
-    caption can sit level with a diamond's tip and clear it, while the same
-    caption a little lower would run underneath the sloping edge. An inset
-    bounding box got this wrong in both directions.
-    """
-    cx, cy, a, b = n.cx, n.cy, n.w / 2.0, n.h / 2.0
-    if r[1] > cy + b or r[3] < cy - b:
-        return False
-    if r[1] <= cy <= r[3]:
-        dy = 0.0
-    else:
-        dy = min(abs(r[1] - cy), abs(r[3] - cy))
-    half = a * (1.0 - dy / b) if n.kind == "dec" else a
-    return r[0] < cx + half and cx - half < r[2]
-
-
-def on_boundary(p, b, tol=5):
-    """True only if p sits ON an edge of b -- a point deep inside does not
-    count, which is what lets the crossing test see a connector that
-    terminates inside a block rather than against it."""
-    x, y = p
-    x0, y0, x1, y1 = b
-    if not (x0 - tol <= x <= x1 + tol and y0 - tol <= y <= y1 + tol):
-        return False
-    return (abs(x - x0) <= tol or abs(x - x1) <= tol
-            or abs(y - y0) <= tol or abs(y - y1) <= tol)
-
-
-for pts, lab, lx, ly in edges:
-    for i in range(len(pts) - 1):
-        p, q = pts[i], pts[i + 1]
-        if p[0] != q[0] and p[1] != q[1]:
-            PROBLEMS.append("NON-ORTHOGONAL segment %s -> %s" % (p, q))
-        for n in nodes:
-            b = n.box()
-            bx0, by0, bx1, by1 = b[0] + 8, b[1] + 8, b[2] - 8, b[3] - 8
-            if bx1 <= bx0 or by1 <= by0:
-                continue
-            if p[0] == q[0]:
-                hit = bx0 < p[0] < bx1 and min(p[1], q[1]) < by1 and max(p[1], q[1]) > by0
-            elif p[1] == q[1]:
-                hit = by0 < p[1] < by1 and min(p[0], q[0]) < bx1 and max(p[0], q[0]) > bx0
-            else:
-                hit = False
-            if hit and not (on_boundary(p, b) or on_boundary(q, b)):
-                PROBLEMS.append("LINE THROUGH %s: %s -> %s" % (n.id, p, q))
-
-for pts, lab, lx, ly in edges:
-    if not lab:
-        continue
-    px, py = pts[0][0] + lx, pts[0][1] + ly
-    lb = (px, py - 13, px + tw(lab, 14), py + 4)
-    for n in nodes:
-        if hits(n, lb):
-            PROBLEMS.append("LABEL %r sits on %s" % (lab, n.id))
-
-for (tx, ty, ts, tfs, _f, _a, _w, _fn) in texts:
-    if not ts.strip():
-        continue
-    # A line belongs to the last panel that starts above it -- matching on the
-    # x range alone put every sidebar line in all four panels at once.
-    owner = None
-    for p in panels:
-        if p[0] <= tx <= p[0] + p[2] and p[1] <= ty:
-            if owner is None or p[1] > owner[1]:
-                owner = p
-    if owner is None:
-        if tx + tw(ts, tfs) > SX - 20:
-            PROBLEMS.append("HEADER text %r runs into the sidebar" % ts[:40])
-        continue
-    px, py, pw, ph, pt = owner
-    if ty > py + ph - 8:
-        PROBLEMS.append("PANEL %r: text %r sits %.0fpx below the panel"
-                        % (pt[:24], ts[:34], ty - (py + ph)))
-    if tx + tw(ts, tfs) > px + pw - 12:
-        PROBLEMS.append("PANEL %r: text %r overruns the right edge" % (pt[:24], ts[:34]))
-
+# Which band each grouped node must sit inside; checked by the library.
 BAND_MEMBERS = {"F": 0, "G": 0, "LA": 0, "WA": 0,
                 "H": 1, "I": 1, "J": 1, "L": 1, "CP": 1, "L2": 1}
-by_id = dict((n.id, n) for n in nodes)
-for bi, (bx, by, bw, bh, bt, bf) in enumerate(bands):
-    for mid, want in BAND_MEMBERS.items():
-        if want != bi:
-            continue
-        b = by_id[mid].box()
-        if not (bx <= b[0] and b[2] <= bx + bw and by <= b[1] and b[3] <= by + bh):
-            PROBLEMS.append("BAND %r does not contain %s" % (bt[:24], mid))
-    tb = (bx + 18, by + 16, bx + 18 + tw(bt, 16) * 1.08, by + 36)
-    for n in nodes:
-        if hits(n, tb):
-            PROBLEMS.append("BAND title %r sits on %s" % (bt[:24], n.id))
 
-mx = max(n.box()[2] for n in nodes)
-my = max(n.box()[3] for n in nodes)
-if mx > W - 20 or my > HT - 20:
-    PROBLEMS.append("content %.0fx%.0f exceeds canvas %dx%d" % (mx, my, W, HT))
-
-for p in PROBLEMS:
-    print("  !! " + p)
-print("lang=%s nodes=%d edges=%d panels=%d  extent=%.0fx%.0f  canvas=%dx%d  problems=%d"
-      % (LANG, len(nodes), len(edges), len(panels), mx, my, W, HT, len(PROBLEMS)))
-io.open(OUT, "w", encoding="utf-8").write("\n".join(o))
-if PROBLEMS:
-    sys.exit(1)
+DG.finish(OUT, SX, BAND_MEMBERS)

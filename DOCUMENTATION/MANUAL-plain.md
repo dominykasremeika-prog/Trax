@@ -44,9 +44,21 @@ with no warning.
 blade swings all the way through, fast. Keep hands, cable and clothing out of
 its path. Keep that switch off while you are working on the car.
 
-**The car can set its trigger output off while nobody is holding the remote.**
-That is the alarm, and it is meant to. Read [section 10](#10-the-alarm) before
-you leave the car switched on and walk away.
+**The trigger output does nothing for the first 5 minutes after you switch the
+car on.** That is deliberate and there is no way round it. If you flick Arm and
+Fire in that time, nothing happens — see [section 9](#9-the-trigger-output).
+
+**If either the Arm switch or the Fire switch is up when you switch the car on
+— or is up when those 5 minutes run out — the trigger output is dead until you
+switch the car off and on again.** One switch is enough; it does not take both.
+Also deliberate. **Leave both switches down for the whole 5 minutes**, not just
+at switch-on.
+
+**The car can set its trigger output off while nobody is holding the remote —
+but only if the alarm has been switched on for your car.** It is **off as the
+car is set up today**, and while it is off the trigger output obeys the Arm and
+Fire switches and nothing else. Read [section 10](#10-the-alarm) before you
+leave the car switched on and walk away.
 
 **Never let the steering push against its own stops.** If the wheels reach the
 end of their travel and the steering servo is still pushing, the servo burns
@@ -58,9 +70,9 @@ happens, switch off immediately — see [section 13](#13-when-something-is-wrong
 1. Remote on first.
 2. Car on second.
 
-**Switch off in the opposite order:** car off first, remote last. If you switch
-the remote off while the car is still on, the car thinks it has been abandoned
-and starts the alarm countdown.
+**Switch off in the opposite order:** car off first, remote last. If the alarm
+has been switched on for your car, switching the remote off while the car is
+still on makes the car think it has been abandoned, and the countdown starts.
 
 ---
 
@@ -183,7 +195,7 @@ ratio to **1:8** or **1:16**.
 | Throttle stick | **2** | forwards, brake, reverse |
 | Steering stick | **4** | left and right |
 | **Arm** switch | **5** | unlocks the trigger — on its own it does nothing |
-| **Fire** switch | **6** | fires the trigger, but only while Arm is on |
+| **Fire** switch | **6** | fires the trigger, but only while Arm is on, and only more than 5 minutes after switch-on |
 | **Blade** switch | **7** | hold on to swing the blade |
 
 Channels 13 to 16 do nothing at all — they are padding and never move. Channels
@@ -205,6 +217,13 @@ Do all of this with the **wheels off the ground**.
    anything until it has seen that switch sitting in the off position. This is
    deliberate — it stops the car firing the instant you switch on with a switch
    already flipped.
+
+   If either Arm or Fire happened to be up when you switched the car on, the
+   trigger output is now dead for good until you switch the car off and on
+   again. Put both down and restart the car.
+
+   The car looks again when the 5 minutes are up, so leave both switches down
+   until then too.
 6. **Flick the Blade switch off, then leave it off.** Same reason.
 7. **Test the steering.** Turn the wheel slowly, both ways. The wheels should
    move smoothly and stop before anything strains.
@@ -270,8 +289,10 @@ must never go off by accident.
 
 **To fire it deliberately:**
 
-1. Hold the **Arm** switch on for about a quarter of a second.
-2. Keeping Arm on, hold the **Fire** switch on for about a quarter of a second.
+1. Wait until the car has been switched on for **5 minutes**. Nothing before
+   that will fire it — see below.
+2. Hold the **Arm** switch on for about a quarter of a second.
+3. Keeping Arm on, hold the **Fire** switch on for about a quarter of a second.
 
 **To stop it:** let go of either switch. It stops instantly.
 
@@ -283,12 +304,75 @@ go again — one firing does not disable it.
 was switched on, and again after every radio dropout. If nothing happens when
 you arm, flick the Arm switch fully off and back on.
 
+### Two things that will stop it firing no matter what you do
+
+**The first 5 minutes after switch-on, nothing fires.** The switches still
+work, the car still watches them, and it will still say it is armed — but the
+output stays off until the car has been on for 5 minutes. This covers the time
+nobody is really watching the car: carrying it to where it is going, switching
+the remote on, waiting for it to connect, or a loose battery lead briefly
+restarting the board without anyone noticing. There is no way to hurry it up
+and no switch combination that skips it.
+
+**If either Arm or Fire was already up when you switched the car on, the output
+is dead until you switch the car off and on again.** One switch up is enough —
+it does not take both. Not dead for a few minutes, either: for as long as the
+car stays on. Flicking the switches does not clear it.
+
+That is on purpose. A switch already up when the car wakes is never somebody
+firing it: it is a remote that was put away with a switch up, a car switched on
+underneath a remote that was already running, or a battery lead that jogged
+loose and restarted the board. In all three, nobody's hand is anywhere near the
+switches. So the car refuses for that whole session and makes you switch it off
+and on again deliberately.
+
+**The Fire switch on its own is the one this really matters for.** If Fire is
+left up when the car comes on, the car counts it as held from that moment and
+never stops counting. Without this rule, the next time you armed — one switch,
+one deliberate action — the output would go on immediately, without you ever
+touching Fire. Two switches would have become one.
+
+**The car checks a second time, the moment the 5 minutes are up.** If either
+switch is up at that moment, the output is dead for the session just as if it
+had been up at switch-on, and the car says so on its console.
+
+That second look exists because the first one is over in an instant. The car
+sees the switches once, right at the start, and then stops looking — so a
+switch nudged up a minute or two into the wait sails past it and is sitting
+there, ready, at exactly the moment the output comes alive. **So: both switches
+down before you switch on, and both switches down until the 5 minutes are up.**
+
+It only takes one reading to trip it, so a moment of radio interference at the
+wrong instant can cost you a power cycle. That is on purpose. A trigger that
+refuses to work costs you thirty seconds; a trigger that goes off when nobody
+asked it to costs rather more.
+
+**Always leave both switches down before you switch the car on.** That is the
+whole of avoiding this.
+
 > **The alarm uses this same output**, and the Arm and Fire switches have no
 > power over the alarm at all. You cannot switch the alarm off with them.
+>
+> The two rules above **do** apply to the alarm, though. The alarm cannot fire
+> the output in the first 5 minutes either, and it cannot fire it at all in a
+> session where either switch was found up — at switch-on or when the
+> 5 minutes ran out.
+
+**There is a full picture of this in `trigger-flowchart-plain.png`** — every
+step between flipping a switch and the output coming on, in plain words.
 
 ---
 
 ## 10. The alarm
+
+> **The alarm is switched off on this car as it is set up today.** Everything
+> in this section describes what happens only if someone switches it on, which
+> takes a computer and the right software — it cannot be done from the remote.
+> With it off, the trigger output obeys the Arm and Fire switches and nothing
+> else, and losing the remote simply switches the output off and leaves it off.
+>
+> Read the section anyway if there is any chance somebody has switched it on
+> for your car. If you are not sure, ask whoever set it up.
 
 The car can decide it has been abandoned and set the trigger output off on its
 own.
@@ -301,13 +385,14 @@ logic drawn out, in plain words.
 
 ### It cannot go off while you are driving
 
-Three things must all be true before the alarm can do anything:
+Four things must all be true before the alarm can do anything:
 
-1. The car has been switched on for more than **10 minutes**.
-2. The car has actually been driven — the remote has been connected for
+1. Somebody has switched the alarm on for your car. As set up today, it is off.
+2. The car has been switched on for more than **10 minutes**.
+3. The car has actually been driven — the remote has been connected for
    **5 minutes in total** since switching on. It does not have to be 5 minutes
    in one go; short dropouts do not lose you the credit.
-3. The remote is now off or out of range.
+4. The remote is now off or out of range.
 
 Until the car has earned that 5 minutes, losing the remote does nothing at all.
 This is what stops a car that simply failed to connect from sitting there and
@@ -390,7 +475,7 @@ If telemetry is switched on, the handset shows three things from the car:
 | `CUT` | the blade is out right now |
 | `FLIP` | the self-righting arm is working |
 | `STUCK` | the self-righting arm gave up |
-| `NOMPU` | the tilt sensor is not answering — see below |
+| `NOIMU` | the tilt sensor is not answering — see below |
 
 ---
 
@@ -410,8 +495,12 @@ If telemetry is switched on, the handset shows three things from the car:
 | Blade does nothing | Flick the Blade switch fully off, then on |
 | Blade comes home by itself while you are still holding the switch | It has hit its 5-second limit. Let go, then try again |
 | Trigger will not arm | Flick the Arm switch fully off, then on |
-| Tilt readout says `NOMPU` | The tilt sensor is not answering. Check its four wires at `PB6` and `PB7` |
-| Alarm never goes off | The car has not been driven for 5 minutes since switch-on, or is still inside its first 10 minutes |
+| Trigger will not fire, and the car has only just been switched on | Normal. Nothing fires in the first **5 minutes** after switch-on. Wait |
+| Trigger will not fire, and it has been on far longer than 5 minutes | Arm or Fire was up when you switched on, **or** was up when the 5 minutes ran out — either one is enough to do it. Put both down, switch the car off, switch it back on |
+| Trigger worked yesterday, dead today after a normal-looking start | A switch was probably up part way through the 5-minute wait rather than at switch-on. Both must stay down for the whole wait |
+| Trigger says it is armed but nothing comes out of the output | Same two causes as the rows above. Being armed and being allowed to fire are different things |
+| Tilt readout says `NOIMU` | The tilt sensor is not answering. Check its four wires at `PB6` and `PB7` |
+| Alarm never goes off | Most likely the alarm is switched off, which is how the car is set up today. If it has been switched on: the car has not been driven for 5 minutes since switch-on, or is still inside its first 10 minutes |
 | Alarm went off while you were driving | It cannot. The movement watch only runs with the remote off — you had a dropout |
 
 ---
@@ -429,8 +518,14 @@ same time.** It is one socket, and only one of the two is set up at a time.
 **Do not keep driving a steering servo that is buzzing.** It is burning out
 while you listen to it.
 
-**Do not switch the remote off first and leave the car running.** That starts
-the alarm countdown.
+**Do not switch the car on with either the Arm or the Fire switch up, and do
+not raise either of them during the first 5 minutes.** The trigger output will
+refuse to work for the whole time the car stays on, and only switching it off
+and on again fixes it. Both switches down, power on, and leave them down until
+the 5 minutes are up.
+
+**Do not switch the remote off first and leave the car running.** If the alarm
+has been switched on for your car, that starts the countdown.
 
 **Do not try to change any of the numbers in this guide from the remote.** They
 are fixed inside the board and need a computer, a cable and the right software.

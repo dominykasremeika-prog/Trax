@@ -1,6 +1,6 @@
 #pragma once
 
-// Anti-flip subsystem: MPU6050 orientation sensing, the Z-axis tilt
+// Anti-flip subsystem: orientation sensing, the Z-axis tilt
 // calculation used to decide "is the car flipped", the flip-recovery state
 // machine, and the non-blocking servo sweep that carries it out.
 //
@@ -8,8 +8,9 @@
 //
 // ORIENTATION always runs. flipGetOrientation() feeds the movement alarm in
 // trigger.cpp, flipCheckTelemetry() puts the tilt angle on the transmitter,
-// and console.cpp prints it when CONSOLE_ACCEL_OUTPUT asks for it. None of
-// that depends on which servo is fitted.
+// and console.cpp prints it -- or the raw sample behind it, via
+// flipGetRawImu() -- when CONSOLE_ACCEL_OUTPUT / CONSOLE_IMU_VALUES ask for
+// it. None of that depends on which servo is fitted.
 //
 // RECOVERY -- the servo motion that rights the car -- runs only when
 // AUX_SERVO_FUNCTION is asfFlip (config.h section 5). The arm and the knife
@@ -17,8 +18,13 @@
 // it, so selecting one compiles the other out. Every function below is safe
 // to call in either mode; the ones that would move the servo return early.
 
+// Which orientation sensor this build drives, as a word for the boot banner.
+// Follows IMU_TYPE in config.h section 9; the driver for the other part is
+// not in the binary.
+const char *imuTypeName();
+
 void flipSetup();
-void flipUpdate();         // gyro/accel read, gated to MPU_READ_INTERVAL_MS internally
+void flipUpdate();         // gyro/accel read, gated to IMU_READ_INTERVAL_MS internally
 void flipStepServo();      // non-blocking servo sweep, call every loop() iteration
 void flipCheckTelemetry(); // sends the CRSF telemetry used to monitor flip state
 
@@ -40,7 +46,31 @@ bool flipIsOverturned();
 
 // Current orientation in degrees: pitch/roll are the Euler telemetry angles,
 // tiltDeg is the Z-axis angle from upright that flip detection acts on.
-// Returns false if the MPU is not currently producing usable readings, in
+// Returns false if the IMU is not currently producing usable readings, in
 // which case none of the outputs are written -- callers must treat that as
 // "orientation unknown" rather than "nothing has moved".
 bool flipGetOrientation(float &pitchDeg, float &rollDeg, float &tiltDeg);
+
+// The most recent sample as the chip reported it, scaled to g and degrees per
+// second but otherwise untouched: the sensor's own axes, no filtering, no
+// remapping to the car's pitch/roll. For the console readout only
+// (CONSOLE_IMU_VALUES). Returns false if the last bus read failed or the
+// sensor never initialised, in which case nothing is written. Unlike
+// flipGetOrientation() it does NOT go false when the sample is merely
+// implausible as gravity -- that sample is the one worth looking at raw.
+bool flipGetRawImu(float &axG, float &ayG, float &azG,
+                   float &gxDps, float &gyDps, float &gzDps);
+
+// Largest total acceleration, in g, the sensor has reported since this was
+// last called, and resets it -- so each call answers "was there a hit since
+// you last asked", whether that is one sample ago or twenty. For the impact
+// trigger (config.h section 7), which takes it every pass so that nothing is
+// carried over from a time the trigger was not armed. 0 if the sensor has not
+// produced a sample in the interval. Not gated on the gravity check: a hit is
+// precisely a sample that check throws out.
+float flipTakeImpactPeakG();
+
+// The same peak, held separately for the console readout (PEAK_G in the
+// accelerometer group), so that the trigger taking its copy every pass does
+// not leave the readout with nothing to show. Reset on each call likewise.
+float flipTakeReadoutPeakG();

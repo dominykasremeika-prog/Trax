@@ -435,11 +435,13 @@ void throttleUpdate()
 // active == false, and the next channels packet takes the output back.
 // Halved to find the midpoint of each cycle, so a period of 0 or 1 would
 // leave the sweep stuck on one side and silently do nothing visible.
-static_assert(ALARM_WARNING_SWEEP_MS >= 2,
+// Both are checked only when ALARM_ENABLED is true; with the alarm switched
+// off the sweep never runs and its settings are left as they are.
+static_assert(!ALARM_ENABLED || ALARM_WARNING_SWEEP_MS >= 2,
     "ALARM_WARNING_SWEEP_MS (config.h section 8) is the period of a full "
     "left-right cycle and must be at least 2ms. Set ALARM_WARNING_MS to 0 to "
     "turn the warning off instead.");
-static_assert(ALARM_WARNING_SWEEP_PCT >= 0.0f && ALARM_WARNING_SWEEP_PCT <= 100.0f,
+static_assert(!ALARM_ENABLED || (ALARM_WARNING_SWEEP_PCT >= 0.0f && ALARM_WARNING_SWEEP_PCT <= 100.0f),
     "ALARM_WARNING_SWEEP_PCT (config.h section 8) is a percentage of the "
     "steering travel already allowed by STEERING_LIMIT_LEFT_US/RIGHT_US, so "
     "it cannot exceed 100 -- widen those limits instead.");

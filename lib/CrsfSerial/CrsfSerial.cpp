@@ -81,7 +81,7 @@ CrsfSerial::CrsfSerial(HardwareSerial &port, eReceiverProtocol protocol, uint32_
     _lastTelemetrySent(0), _txQueueHead(0), _txQueueCount(0),
     _bytesReceived(0), _goodFrames(0), _crcErrors(0), _channelsFrames(0),
     _shortFrames(0),
-    _sbusBufPos(0)
+    _sbusBufPos(0), _sbusSynced(false)
 {
     applyProtocolDefaults();
     beginPort();
@@ -141,6 +141,11 @@ void CrsfSerial::handleSerialIn()
         const uint32_t sinceLastByte = now - _lastReceive;
         _lastReceive = now;
 
+        // Ahead of every protocol decision, so a capture shows the wire and
+        // not this firmware's idea of it.
+        if (onRawByte)
+            onRawByte(b, sinceLastByte);
+
         if (_passthroughMode)
         {
             if (onShiftyByte)
@@ -156,11 +161,26 @@ void CrsfSerial::handleSerialIn()
             // far cheaper than hunting for it in the byte pattern, and unlike
             // the marker check below it cannot be fooled by payload data.
             //
-            // It is only an accelerator, not the whole answer: the timestamp
-            // is taken when the byte is pulled out of the UART buffer, not
-            // when it arrived, so a late loop() drains a backlog with no gaps
-            // visible at all. handleSbusByteReceived() still has to validate.
-            if (sinceLastByte >= SBUS_FRAME_GAP_MS)
+            // ONLY WHILE UNSYNCHRONIZED, and that condition is the whole
+            // point. The timestamp is taken when the byte is pulled out of
+            // the UART buffer, not when it arrived, so this gap is only the
+            // real inter-frame gap while loop() is keeping up with the wire.
+            // Once it is not -- and at 7ms per frame it does not take much,
+            // an I2C read and a console line are enough -- each pass drains
+            // a backlog of bytes that begins mid-frame, and the first byte of
+            // that drain carries the whole of the loop's delay as its
+            // apparent gap. Resetting there would realign the buffer onto a
+            // mid-frame byte, throwing away the alignment the marker check
+            // had already found, every single pass. Frames then decode only
+            // by luck, or never.
+            //
+            // So the gap is used to acquire lock and the markers to keep it:
+            // a matched frame is consumed exactly, 25 bytes for 25, which
+            // leaves the buffer aligned for the next one without needing any
+            // timing at all. A discard in handleSbusByteReceived() means the
+            // alignment is genuinely gone, and clears the flag to let this
+            // help find it again.
+            if (!_sbusSynced && sinceLastByte >= SBUS_FRAME_GAP_MS)
                 _sbusBufPos = 0;
 
             _sbusBuf[_sbusBufPos++] = b;
@@ -310,13 +330,33 @@ void CrsfSerial::handleSbusByteReceived()
         // divides the byte stream evenly.
         if (_sbusBuf[0] == SBUS_HEADER && isSbusEndByte(_sbusBuf[sizeof(_sbusBuf) - 1]))
         {
+            // Counted here rather than in processSbusPacket() so it means the
+            // same thing as on the CRSF path: a frame came off the wire
+            // intact. SBUS has no CRC, so "the two markers lined up" is the
+            // whole of what intact can mean for it.
+            ++_goodFrames;
             processSbusPacket();
             _sbusBufPos = 0;
+            // Locked: the window ended exactly on a frame boundary, so the
+            // next 25 bytes are the next frame. See handleSerialIn().
+            _sbusSynced = true;
             return;
         }
 
         // Not a frame. Drop the oldest byte and re-test once the next one
         // arrives, walking the window forward until the markers line up.
+        //
+        // Counted, because a byte thrown away here is the one symptom that
+        // separates "nothing on the wire" from "the wrong thing on the wire".
+        // A receiver still sending CRSF at 420000 into this parser, or a baud
+        // or parity mismatch, delivers bytes that never form a frame: bytes
+        // and shortFrames climb together while goodFrames stays at zero. On a
+        // healthy link this moves only at startup, while the first partial
+        // frame is walked off.
+        ++_shortFrames;
+        // Whatever alignment we had is gone -- let the inter-frame gap help
+        // find it again rather than walking the window a byte at a time.
+        _sbusSynced = false;
         memmove(_sbusBuf, _sbusBuf + 1, --_sbusBufPos);
     }
 }
@@ -327,6 +367,12 @@ void CrsfSerial::processSbusPacket()
         return;
 
     const uint8_t *data = &_sbusBuf[1];
+
+    // Counted before the failsafe guard below, exactly as the CRSF path
+    // counts before its _rfLinkDown guard, so the console can tell "no
+    // channel frames are arriving" from "channel frames are arriving and
+    // being thrown away".
+    ++_channelsFrames;
 
     // Byte 22 of the payload is the SBUS flags byte. Only the failsafe bit is
     // a real link loss: the receiver keeps sending frames rather than
@@ -342,8 +388,22 @@ void CrsfSerial::processSbusPacket()
     // missed, and it is also far twitchier than the CRSF path, which only
     // gives up once uplink LQ reaches zero or frames stop for 300ms.
     const uint8_t flags = data[22];
-    if (flags & SBUS_FLAG_FAILSAFE)
+
+    // The receiver's own statement that it has no transmitter. Mirrored onto
+    // _rfLinkDown -- the same flag the CRSF path sets from uplink LQ 0 -- so
+    // that one console field answers "is the receiver in failsafe" on either
+    // protocol, instead of this being invisible on SBUS. Cleared by any frame
+    // that is not in failsafe, since SBUS keeps streaming either way and a
+    // flag left set would never clear.
+    _rfLinkDown = (flags & SBUS_FLAG_FAILSAFE) != 0;
+
+    if (_rfLinkDown)
     {
+        // Returns without touching _channels, so a failsafe frame cannot be
+        // mistaken for control input. That also means the channels stay at
+        // whatever they last were -- zero if no good frame has ever arrived,
+        // which is itself diagnostic: every decoded channel is clamped to
+        // 900-2100us, so a reading of 0 can only mean "never decoded".
         if (_linkIsUp && onLinkDown)
             onLinkDown();
         _linkIsUp = false;
@@ -413,6 +473,7 @@ void CrsfSerial::switchProtocol(eReceiverProtocol protocol)
     _protocol = protocol;
     _rxBufPos = 0;
     _sbusBufPos = 0;
+    _sbusSynced = false;
     _rfLinkDown = false;
     _txQueueHead = 0;
     _txQueueCount = 0;

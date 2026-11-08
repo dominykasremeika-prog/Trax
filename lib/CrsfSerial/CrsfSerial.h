@@ -51,12 +51,28 @@ public:
     //                         chip cannot read (see main.cpp).
     //   bytes up, frames 0  - bytes arrive but never form a valid frame:
     //     and crcErrors up    wrong baud, or SBUS wire format being parsed
-    //                         as CRSF.
+    //     (shortFrames on     as CRSF -- or the reverse, a receiver still
+    //      SBUS)              sending CRSF into the SBUS parser.
     //   frames up,          - frames are good but the receiver says the RF
     //     rfLinkDown true     link is down, so channels are being discarded
     //                         as failsafe filler. Bind/RF problem, not wiring.
     //   channelsFrames up   - channel data is arriving and being used. Any
     //     and link up         remaining problem is mapping or the ESC.
+    //
+    // All of these work on SBUS as well as CRSF, but two of them are counted
+    // from different evidence, because SBUS carries neither a CRC nor a
+    // length field:
+    //
+    //   goodFrames   a 25 byte window whose header and end byte both lined
+    //                up. That is the only integrity check SBUS has.
+    //   crcErrors    always 0 -- there is no CRC to fail.
+    //   shortFrames  bytes discarded while hunting for frame alignment,
+    //                rather than frames that arrived truncated. This is the
+    //                SBUS equivalent of crcErrors climbing: it is what moves
+    //                when the wire carries something that is not SBUS.
+    //   rfLinkDown   set from the failsafe bit in the SBUS flags byte, which
+    //                is the receiver saying it has lost the transmitter --
+    //                the same claim uplink LQ 0 makes on CRSF.
     uint32_t getBytesReceived() const { return _bytesReceived; }
     uint32_t getGoodFrames() const { return _goodFrames; }
     uint32_t getCrcErrors() const { return _crcErrors; }
@@ -88,6 +104,11 @@ public:
     std::function<void()> onLinkUp;
     std::function<void()> onLinkDown;
     std::function<void(uint8_t)> onShiftyByte;
+    // Every byte received, before any protocol parsing, with the gap in
+    // milliseconds since the previous one. For the console's one-shot raw
+    // capture ("raw"), which is the only way to see what is actually on the
+    // wire when a protocol will not decode at all. Normally unset.
+    std::function<void(uint8_t, uint32_t)> onRawByte;
     std::function<void()> onPacketChannels;
     std::function<void(crsfLinkStatistics_t *)> onPacketLinkStatistics;
 
@@ -119,6 +140,10 @@ private:
     int _channels[CRSF_NUM_CHANNELS];
     uint8_t _sbusBuf[25];
     uint8_t _sbusBufPos;
+    // Whether the SBUS window is currently aligned to a frame boundary. Gates
+    // the inter-frame-gap realignment, which is only valid while loop() is
+    // keeping up with the wire -- see handleSerialIn().
+    bool _sbusSynced;
 
     void switchProtocol(eReceiverProtocol protocol);
     void applyProtocolDefaults();

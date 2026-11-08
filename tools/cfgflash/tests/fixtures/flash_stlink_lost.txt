@@ -1,0 +1,24 @@
+      -------------------------------------------------------------------
+                        STM32CubeProgrammer v2.16.0
+      -------------------------------------------------------------------
+
+ST-LINK SN  : 066BFF485550755187121723
+ST-LINK FW  : V2J37S7
+Voltage     : 3.25V
+Device ID   : 0x410
+Device name : STM32F101/F102/F103 Medium-density
+
+Memory Programming ...
+Opening and parsing file: firmware.elf
+  File          : firmware.elf
+  Size          : 53.25 KB
+  Address       : 0x08000000
+
+Erasing memory corresponding to segment 0:
+Download in Progress:
+
+[==========                                        ]  20%
+
+Error: ST-LINK error (DEV_TARGET_NOT_HALTED)
+Error: Unable to connect to device
+Encountered an error during memory programming

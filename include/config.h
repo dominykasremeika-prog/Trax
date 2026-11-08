@@ -27,12 +27,14 @@
 //   4.  Throttle
 //   5.  Outputs, failsafe and LED   <- AUX_SERVO_FUNCTION: knife or flip
 //   6.  Knife
-//   7.  Armed trigger
-//   8.  Unattended alarm
+//   7.  Armed trigger           <- ARM_TIMER: dead for 5 min after boot
+//   8.  Unattended alarm        <- ALARM_ENABLED: off unless switched on
 //   9.  Orientation sensor and flip recovery
 //   10. Battery telemetry
-//   11. Console                     <- CONSOLE_ACCEL_OUTPUT: accelerometer
+//   11. Console                     <- CONSOLE_CHANNEL_VALUES / CONSOLE_IMU_VALUES:
+//                                      what the monitor prints
 //   12. CRSF link internals
+//   13. Hardware selector pads  <- two solder jumpers, read once at boot
 //
 // =====================================================================
 
@@ -97,9 +99,21 @@ enum eSwitchPolarity { spActiveHigh, spActiveLow };
 // exactly one of them can be live at a time.
 enum eAuxServoFunction { asfKnife, asfFlip, asfNone };
 
-// How much the console says about the accelerometer. See CONSOLE_ACCEL_OUTPUT
-// in section 11.
+// Which raw channel values the channel monitor line carries. See
+// CONSOLE_CHANNEL_VALUES in section 11.
+enum eConsoleChannels { ccNone, ccMapped, ccAll };
+
+// Where and how often the orientation sensor readout is printed. See
+// CONSOLE_ACCEL_OUTPUT in section 11.
 enum eConsoleAccel { caOff, caInline, caLine };
+
+// What that readout consists of: the derived angles, the raw accelerometer,
+// the raw gyro, or combinations. See CONSOLE_IMU_VALUES in section 11.
+enum eConsoleImuValues { ivAngles, ivAccel, ivGyro, ivAccelGyro, ivAll };
+
+// Which orientation sensor is fitted. See IMU_TYPE in section 9 -- this is
+// the one line to change when the board is built with the other part.
+enum eImuType { imuMpu6050, imuLsm6dsl };
 
 
 // =====================================================================
@@ -107,7 +121,7 @@ enum eConsoleAccel { caOff, caInline, caLine };
 // =====================================================================
 
 // Which receiver is fitted. Currently: a 915MHz ExpressLRS nano RX.
-constexpr eReceiverProtocol RECEIVER_PROTOCOL = rpElrs;
+constexpr eReceiverProtocol RECEIVER_PROTOCOL = rpSbus;
 
 // Wire speed: CRSF_BAUDRATE_ELRS (420000) or CRSF_BAUDRATE_CROSSFIRE
 // (416666). Ignored for rpSbus, which forces its own 100000 8E2.
@@ -145,7 +159,7 @@ constexpr uint32_t RECEIVER_BAUD = CRSF_BAUDRATE_ELRS;
 // Set false for a receiver wired half duplex (a single pad carrying both
 // directions). Telemetry stops; the control link is unaffected. Ignored for
 // SBUS, which has no back-channel to talk on in the first place.
-constexpr bool RECEIVER_TELEMETRY = true;
+constexpr bool RECEIVER_TELEMETRY = false;
 
 
 // =====================================================================
@@ -265,15 +279,15 @@ constexpr eSteeringDirection STEERING_DIRECTION = sdInverted;
 // so LEFT is below 1500 and RIGHT is above it. Equal amounts of lock each way
 // means values equally far from 1500 in opposite directions -- 1450 and 1550
 // is 50us of travel on each side, 1400/1600 is 100us on each side, and so on.
-constexpr int STEERING_LIMIT_LEFT_US  = 1270; // the far end below centre
-constexpr int STEERING_LIMIT_RIGHT_US = 1550; // the far end above centre
+constexpr int STEERING_LIMIT_LEFT_US  = 1000; // the far end below centre
+constexpr int STEERING_LIMIT_RIGHT_US = 2000; // the far end above centre
 
 // Centre of the steering OUTPUT: the pulse width sent to the servo when the
 // stick is at neutral, and the point the limits above measure travel from.
 // This is the trim -- raise or lower it until the wheels point dead straight
 // with the stick centred, and the limits above stay measured from wherever
-// that turns out to be.
-constexpr int STEERING_CENTRE_US = 1465;
+// that turns out to be1530 and 1570
+constexpr int STEERING_CENTRE_US = 1500;
 
 // Centre of the steering INPUT: what the receiver sends with the stick at
 // neutral. Not the same number as the trim above and not to be adjusted to
@@ -337,8 +351,8 @@ constexpr int THROTTLE_RAMP_SPAN_US = 500;
 // less. Set THROTTLE_RAMP_MS to 0 to pass the stick straight through.
 //
 // Applies to throttle going *up* -- away from neutral, in either direction.
-constexpr eThrottleRamp THROTTLE_RAMP_MODE = trLinear;
-constexpr uint32_t THROTTLE_RAMP_MS = 3000;
+constexpr eThrottleRamp THROTTLE_RAMP_MODE = trExponential;
+constexpr uint32_t THROTTLE_RAMP_MS = 1000;
 
 // Braking ramp: throttle coming *down* -- lifting off, braking, stopping.
 // Time has the same meaning as above (a full-scale change), so smaller stick
@@ -347,8 +361,8 @@ constexpr uint32_t THROTTLE_RAMP_MS = 3000;
 // This deliberately slows the car more gently than a bare stick release
 // would. A link loss is NOT affected -- failsafe still cuts straight to
 // neutral with no ramp at all.
-constexpr eThrottleRamp THROTTLE_BRAKE_RAMP_MODE = trLinear;
-constexpr uint32_t THROTTLE_BRAKE_RAMP_MS = 2000;
+constexpr eThrottleRamp THROTTLE_BRAKE_RAMP_MODE = trExponential;
+constexpr uint32_t THROTTLE_BRAKE_RAMP_MS = 1000;
 
 // Where each ramp starts, as a percentage of full travel from neutral.
 // Anything within this much of neutral is handed to the ESC immediately, and
@@ -370,7 +384,7 @@ constexpr uint32_t THROTTLE_BRAKE_RAMP_MS = 2000;
 // sit inside their free zones bypass the ramp, so lifting off from forward
 // still brakes on THROTTLE_BRAKE_RAMP_MS as before -- it is specifically
 // reverse-from-rest that becomes immediate.
-constexpr float THROTTLE_RAMP_START_PCT = 7.5f;         // forward side
+constexpr float THROTTLE_RAMP_START_PCT = 3.0f;         // forward side
 constexpr float THROTTLE_BRAKE_RAMP_START_PCT = 100.0f; // brake/reverse side
 
 // Ceiling on how much brake/reverse is ever sent to the ESC, as a percentage
@@ -471,7 +485,7 @@ constexpr unsigned int STEERING_OUTPUT_INDEX = 2;
 //
 // After changing this, check the console. KNIFE= shows OFF when the knife is
 // not selected, and the boot banner prints the selected function.
-constexpr eAuxServoFunction AUX_SERVO_FUNCTION = asfKnife;
+constexpr eAuxServoFunction AUX_SERVO_FUNCTION = asfFlip;
 
 // Standard analogue servo/ESC frame rate.
 constexpr uint32_t PWM_FREQ_HZ = 50;
@@ -595,7 +609,18 @@ constexpr uint32_t KNIFE_MAX_CUT_MS = 5000;
 // A digital output (DPIN_TRIGGER in target.h -- defined for the bluepill
 // target only) that fires an external mechanism which must NEVER activate
 // unintentionally. Two switches, a safe-start interlock and a sustained
-// confirm on both. Compiled out entirely on targets with no DPIN_TRIGGER.
+// confirm on both. Optionally a hit registered by the accelerometer can stand
+// in for the fire switch -- IMPACT_ENABLED below, off by default. Compiled out
+// entirely on targets with no DPIN_TRIGGER.
+//
+// Two further interlocks sit underneath all of that and gate the output
+// itself rather than the arming logic, so nothing -- not the switches, and
+// not the unattended alarm in section 8 -- can get past them:
+//
+//   ARM_TIMER          the output is dead for this long after power-up
+//   (not configurable) the output is dead until the next power cycle if the
+//                      arm channel OR the fire channel was on at boot, or was
+//                      still on ARM_TIMER_CHECK_MS after ARM_TIMER expired
 // =====================================================================
 
 // Same reasoning, and the same measured switch travel, as the knife
@@ -632,6 +657,158 @@ constexpr uint32_t TRIGGER_CONFIRM_MS = 250;
 // commanded.
 constexpr uint32_t TRIGGER_MAX_HIGH_MS = 30UL * 1000UL; // 30 seconds
 
+// --- Impact firing ------------------------------------------------------
+//
+// A second way to pull the trigger once it is armed: a hit. Off by default.
+//
+// With this on, the output fires when the accelerometer reads more than
+// IMPACT_THRESHOLD_G while the trigger is ARMED. ARMED means exactly what it
+// means for the fire switch, so every interlock on that path applies to this
+// one unchanged, and there is nothing to set up separately:
+//
+//   - the arm switch must be confirmed ON (TRIGGER_CONFIRM_MS), after the
+//     safe-start interlock has seen it OFF at least once
+//   - ARM_TIMER must have expired
+//   - neither switch may have latched the boot / ARM_TIMER_CHECK_MS lockout
+//   - the link must be up with valid channel data. Losing it disarms this
+//     path exactly as it disarms the fire switch, and a reconnect goes back
+//     through safe-start before either can arm again
+//
+// The hit stands in for the fire switch and for nothing else: it cannot arm,
+// and it does nothing while disarmed -- a knock taken with the arm switch
+// down is forgotten, not held over to fire the moment the switch goes up.
+// Both switches held ON still fires exactly as before, on or off.
+//
+// Once fired the output stays HIGH until the arm switch is turned off --
+// that is how it is silenced, and arming again makes it live again -- or
+// until TRIGGER_MAX_HIGH_MS runs out, whichever comes first. After a timeout
+// the next hit while still armed fires afresh.
+//
+// The console prints one line for every hit over the threshold, whether it
+// fired or not: "firing", or the trigger state that stopped it (BOOTWAIT is
+// ARM_TIMER, DISARMED is the arm switch, and so on). A wall that did nothing
+// is therefore never a mystery -- the line says which interlock held it.
+// Being constexpr, false folds the whole path out of the build.
+constexpr bool IMPACT_ENABLED = false;
+
+// Total acceleration, in g, that counts as a hit. Total, not on top of
+// gravity: a car sitting still reads 1.0g, so 2.0 is a shock of at least 1g
+// beyond that from whichever direction it comes. Must be above 1.0, or it
+// fires at rest; the build refuses a value that low.
+//
+// The sensor is set to +/-4g (flip.cpp), so nothing past ~3.9g can be
+// measured on one axis and a threshold there or above can never fire -- the
+// build refuses that too. To find the right number, set CONSOLE_IMU_VALUES
+// (section 11) to ivAccel and watch PEAK_G on the console: it is the largest
+// reading since the previous line, so driving into the wall and reading it
+// off is the whole calibration. Then set this below what the wall reads and
+// above what a kerb does.
+constexpr float IMPACT_THRESHOLD_G = 3.0f;
+
+// How often the accelerometer is sampled for a hit while IMPACT_ENABLED,
+// independently of IMU_READ_INTERVAL_MS (section 9), which stays the rate of
+// the orientation pipeline and its filters and is not affected by this. A
+// car stopping against a wall is a pulse of a few tens of milliseconds: at
+// the orientation rate of 50ms it is a coin toss per hit whether a sample
+// lands inside it at all, which is not good enough for something the
+// trigger depends on.
+//
+// 10ms suits both supported parts. The LSM6DSL produces a new sample every
+// 9.6ms at the 104Hz it is configured for, so reading faster only re-reads
+// the same one; the MPU6050 samples at 1kHz behind its ~44Hz low-pass, so it
+// can go lower if a shorter, sharper hit has to be caught. Each read is about
+// 0.5ms on the 400kHz I2C bus, so 10ms costs roughly 5% of the loop and
+// blocks for far less than the receive buffer's slack (see the note above
+// loop() in main.cpp). Ignored while IMPACT_ENABLED is false.
+constexpr uint32_t IMPACT_SAMPLE_INTERVAL_MS = 10;
+
+// --- Boot lockout -------------------------------------------------------
+//
+// Milliseconds after power-up during which the output cannot go HIGH at all,
+// whatever is asking for it. The switches still read, the arm/disarm state
+// machine still runs and the console still reports what it sees -- the pin
+// simply stays LOW until this has elapsed.
+//
+// This is the blanket interlock across the whole feature, not a per-path
+// delay: it covers the switch path and the unattended alarm in section 8
+// equally, and it cannot be armed around, waited out with the switches held,
+// or shortened by anything at runtime. Its job is the window nobody is
+// watching -- the model being carried to where it is going, the transmitter
+// being switched on, the receiver binding, a brownout mid-handling that
+// silently restarts the board -- during which the one guaranteed-safe state
+// for the output is off.
+//
+// The clock starts inside triggerSetup(), which main.cpp calls as its first
+// statement, so it starts as close to power-up as firmware can get.
+//
+// 0 removes the delay entirely. Note the name has no _MS suffix, unlike the
+// other durations in this file; the value is still milliseconds.
+constexpr uint32_t ARM_TIMER = 0UL * 60UL * 1000UL; // 5 minutes
+
+// How long to watch the two switches at the moment ARM_TIMER runs out.
+//
+// ARM_TIMER expiring is the instant the output stops being unconditionally
+// dead and becomes something the switches can drive. This is the check that
+// nobody has spent that time leaving a switch up: for this long after the
+// timer expires, either switch reading ON latches the same permanent lockout
+// the boot check below does, and the output stays dead until the next power
+// cycle.
+//
+// It closes the window the boot check cannot see. That one samples the very
+// first frame after power-up and is then finished, so a switch flicked up part
+// way through the wait -- knocked in a pocket, caught while the model was being
+// set down, or simply set early by someone expecting to use it -- passes it
+// untouched and is sitting there, already confirmed, at the moment the output
+// goes live.
+//
+// The lockout latches on the first ON seen anywhere in this window rather than
+// on one held for all of it. That means a single glitched packet landing
+// inside the ON band can lock the output out for the session, which is
+// accepted deliberately: a spurious lockout costs a power cycle, and the
+// failure it guards against costs a firing nobody asked for.
+//
+// 0 disables the check and lets ARM_TIMER expire silently.
+constexpr uint32_t ARM_TIMER_CHECK_MS = 1000; // 1 second
+
+// NOT CONFIGURABLE, and deliberately so: if CH_TRIGGER_ARM *or* CH_TRIGGER_FIRE
+// is reading ON in the first valid frame received after power-up, the output is
+// locked out until the next power cycle and can never go HIGH in that session
+// -- again from either path, the alarm included. Either switch is enough; they
+// do not both have to be up.
+//
+// The ARM_TIMER_CHECK_MS window above latches this same lockout. The two
+// checks ask the same question at the two moments that matter -- when the
+// firmware first sees the switches, and when the output first becomes able to
+// act on them -- and both are answered by the same power cycle.
+//
+// A switch already sitting on when the link comes up is not a firing command.
+// It is a transmitter that was put away with it up, a model switched on
+// underneath a live transmitter, or a board that has reset on its own with the
+// sticks untouched, and in all three the operator's hands are nowhere near the
+// switches. It does not clear when the switches are cycled -- power-cycling
+// the board is the only way out, so the recovery is deliberate and physical.
+//
+// Why either switch and not only both:
+//
+//   Fire alone is the dangerous one. TRIGGER_CONFIRM_MS starts counting on
+//   that first frame and never restarts while the switch stays up, so the
+//   confirm is already satisfied and stays satisfied. Without this lockout the
+//   next deliberate arm would put the output HIGH the moment arming confirmed,
+//   with no separate pull of the trigger -- the two-switch sequence collapsed
+//   into one action, which is the one thing this whole feature exists to stop.
+//
+//   Arm alone is already refused by the safe-start interlock, which will not
+//   permit arming until it has seen that switch OFF. That is a recoverable
+//   state rather than a lockout, but a switch left up through a power cycle is
+//   not the same thing as one being flicked during a session, and it is not
+//   worth two different answers to the same mistake.
+//
+// A channel sitting in the dead band between the two thresholds reads as
+// neither ON nor OFF and does not latch this.
+//
+// The console reports this as TRIG=LOCKOUT, and it is printed to the console
+// once at the moment it latches.
+
 
 // =====================================================================
 // 8. UNATTENDED ALARM
@@ -646,12 +823,33 @@ constexpr uint32_t TRIGGER_MAX_HIGH_MS = 30UL * 1000UL; // 30 seconds
 // car is being driven, so it is tilting and turning constantly; watching for
 // movement then would fire within seconds of the first corner. Link-down is
 // what "unattended" actually means for this firmware, so that is the gate.
+//
+// The whole section is OFF by default -- see ALARM_ENABLED immediately below.
 // =====================================================================
+
+// >>> THE MASTER SWITCH FOR EVERYTHING ELSE IN THIS SECTION. <<<
+//
+// false (the default) removes the unattended alarm completely. The trigger
+// output then answers to CH_TRIGGER_ARM and CH_TRIGGER_FIRE and to nothing
+// else: the signal-loss countdown, the movement check, the link-qualify
+// accounting and the steering warning sweep are all inert, and losing the
+// link does exactly what it did before this feature existed -- drops the
+// output LOW and holds it there.
+//
+// Everything else in this section is read only when this is true, so the
+// values below can be left as they are while it is false; they describe an
+// alarm that is not running. Being constexpr, switching it off also folds the
+// alarm out of the build rather than leaving it running and ignored.
+//
+// The switch path is unaffected either way. ARM_TIMER and the boot lockout in
+// section 7 still apply when this is true -- turning the alarm on does not
+// buy the output any way past them.
+constexpr bool ALARM_ENABLED = false;
 
 // Everything is held off for this long after power-up. That covers setting
 // the car down, walking back to the pits, and switching the transmitter on --
 // all of which look exactly like "no link" from here.
-constexpr uint32_t ALARM_BOOT_DELAY_MS = 10UL * 60UL * 1000UL; // 10 minute
+constexpr uint32_t ALARM_BOOT_DELAY_MS = 1UL * 60UL * 1000UL; // 1 minute
 
 // >>> THE ALARM CANNOT FIRE AT ALL UNTIL THIS MUCH LINK TIME HAS HAPPENED. <<<
 //
@@ -674,11 +872,11 @@ constexpr uint32_t ALARM_BOOT_DELAY_MS = 10UL * 60UL * 1000UL; // 10 minute
 // Once reached it stays reached until the next power cycle. Nothing after
 // that point can un-qualify the car -- it has been driven, so it is worth
 // guarding for the rest of the time it is switched on.
-constexpr uint32_t ALARM_LINK_QUALIFY_MS = 5UL * 60UL * 1000UL; // 5 minutes
+constexpr uint32_t ALARM_LINK_QUALIFY_MS = 1UL * 60UL * 1000UL; // 1 minutes
 
 // How long the link must have been gone before the alarm fires on its own.
 // The countdown only runs once ALARM_LINK_QUALIFY_MS above has been met.
-constexpr uint32_t ALARM_SIGNAL_LOST_MS = 30UL * 60UL * 1000UL; // 30 minutes
+constexpr uint32_t ALARM_SIGNAL_LOST_MS = 1UL * 60UL * 1000UL; // 1 minutes
 
 // --- Warning before it goes off -----------------------------------------
 //
@@ -723,7 +921,7 @@ constexpr float ALARM_WARNING_SWEEP_PCT = 100.0f;
 // to recover before anything is armed at all.
 //
 // The signal-loss trigger is unaffected; this gates only the movement check.
-constexpr uint32_t ALARM_MOTION_ARM_DELAY_MS = 60UL * 1000UL; // 60 seconds
+constexpr uint32_t ALARM_MOTION_ARM_DELAY_MS = 10UL * 1000UL; // 10 seconds
 
 // Degrees of orientation change, against the pose the car was left in, that
 // counts as "someone has moved it". Checked on pitch, roll and the Z-axis
@@ -739,8 +937,8 @@ constexpr float ALARM_MOVEMENT_DEG = 30.0f;
 // The ORIENTATION half always runs, whatever AUX_SERVO_FUNCTION is set to. It
 // is what measures the tilt angle, and that angle feeds the movement alarm in
 // section 8, the tilt telemetry sent to the transmitter, and the console
-// accelerometer readout in section 11. Everything from MPU6050_ADDR down to
-// MPU_RECOVERY_INTERVAL_MS belongs to it.
+// accelerometer readout in section 11. Everything from IMU_TYPE down to
+// IMU_RECOVERY_INTERVAL_MS belongs to it.
 //
 // The RECOVERY half -- the servo motion that rights the car -- runs only when
 // AUX_SERVO_FUNCTION is asfFlip (section 5), because that is the only time
@@ -753,11 +951,41 @@ constexpr float ALARM_MOVEMENT_DEG = 30.0f;
 // on only under asfFlip.
 // =====================================================================
 
-// I2C address of the MPU6050. 0x68 with AD0 low, 0x69 with AD0 high.
-constexpr uint8_t MPU6050_ADDR = 0x68;
+// >>> WHICH ORIENTATION SENSOR IS FITTED. <<<
+//
+// This is the only line to change to move between the two parts. Everything
+// that differs between them -- I2C address, register map, configuration
+// sequence, burst layout, byte order and both scale factors -- follows from
+// it in flip.cpp. Nothing else in this section changes.
+//
+//   imuMpu6050 - InvenSense MPU6050, as on a GY-521 breakout.
+//   imuLsm6dsl - ST LSM6DSL.
+//
+// constexpr, so the driver for the part that is NOT fitted folds out of the
+// binary entirely and costs no flash -- the same way AUX_SERVO_FUNCTION in
+// section 5 compiles out whichever feature is not selected.
+//
+// The console boot banner prints the selected part as "imu=", so a capture
+// records which driver the firmware on the board was actually built with.
+// Getting this wrong is not subtle: WHO_AM_I will not match, the console says
+// "IMU not responding" and orientation stays permanently unknown.
+constexpr eImuType IMU_TYPE = imuMpu6050;
+
+// I2C address of each part, used only when that part is the one selected
+// above. Both are the AD0/SA0-low address; the alternative is listed beside
+// each for a module that pulls that pin up instead.
+//
+// Which one a breakout ships as is a property of the module rather than of
+// the chip -- some tie the pin to GND, others pull it up -- so it is worth
+// confirming rather than assuming. The symptom of the wrong address is total
+// silence: imuConfigure() cannot read WHO_AM_I, the console says "IMU not
+// responding", and the car runs with orientation unknown. If that is what you
+// see, try the other address before suspecting anything else.
+constexpr uint8_t IMU_ADDR_MPU6050 = 0x68; // 0x69 with AD0 high
+constexpr uint8_t IMU_ADDR_LSM6DSL = 0x6A; // 0x6B with SA0 high
 
 // How often the sensor is read.
-constexpr uint32_t MPU_READ_INTERVAL_MS = 50;
+constexpr uint32_t IMU_READ_INTERVAL_MS = 50;
 
 // Complementary filter split for the pitch/roll telemetry angles: how much of
 // each update comes from the integrated gyro versus the accelerometer. 0.98
@@ -774,8 +1002,9 @@ constexpr float COMPLEMENTARY_FILTER_ALPHA = 0.98f;
 constexpr float TILT_LOWPASS_ALPHA = 0.6f;
 
 // Flip detection measures the angle between "up" and the sensor's Z axis, so
-// it assumes the MPU6050's +Z points away from the ground when the car is
-// upright (chip face up on a GY-521 breakout). Set this to -1.0f if the board
+// it assumes the sensor's +Z points away from the ground when the car is
+// upright (chip face up, per the axis diagram on the module). Set this to
+// -1.0f if the board
 // is ever remounted inverted -- with the wrong sign, upright reads ~180
 // degrees and the car looks permanently flipped.
 constexpr float FLIP_UP_AXIS_SIGN = +1.0f;
@@ -790,13 +1019,14 @@ constexpr uint32_t FLIP_TELEMETRY_INTERVAL_MS = 500;
 
 // --- Sensor health -------------------------------------------------------
 //
-// On a bench/console supply the MPU is reliable, but sharing a battery with
-// the ESC and servos is a much harsher environment: inrush when the pack is
-// plugged in, and stall current when a servo drives, both sag the rail. A
-// sagging rail can reset the MPU6050 back to its power-on default, which is
-// SLEEP -- and a sleeping MPU still ACKs every I2C transaction, it just
-// returns 0x00 from all of its data registers. Supply noise can equally leave
-// the bus hung with a slave holding SDA low.
+// On a bench/console supply the sensor is reliable, but sharing a battery
+// with the ESC and servos is a much harsher environment: inrush when the pack
+// is plugged in, and stall current when a servo drives, both sag the rail. A
+// sagging rail can reset the LSM6DSL back to its power-on default, which is
+// both output data rates at zero -- power-down -- and a powered-down LSM6DSL
+// still ACKs every I2C transaction, it just returns 0x00 from its data
+// registers. Supply noise can equally leave the bus hung with a slave holding
+// SDA low.
 //
 // Neither shows up as a failed read. Left unchecked, an all-zero accel sample
 // normalizes to exactly 90 degrees of tilt: past the trigger threshold,
@@ -815,17 +1045,17 @@ constexpr uint32_t FLIP_TELEMETRY_INTERVAL_MS = 500;
 //                        sustains this; a dead, asleep or disconnected sensor
 //                        reads 0g and stays there. This is the actual failure
 //                        signature being screened for.
-constexpr float MPU_ACCEL_VALID_MIN_G = 0.50f;
-constexpr float MPU_ACCEL_VALID_MAX_G = 2.50f;
-constexpr float MPU_ACCEL_FAULT_MIN_G = 0.25f;
+constexpr float IMU_ACCEL_VALID_MIN_G = 0.50f;
+constexpr float IMU_ACCEL_VALID_MAX_G = 2.50f;
+constexpr float IMU_ACCEL_FAULT_MIN_G = 0.25f;
 
 // Consecutive unusable samples before the sensor is declared faulty. At the
 // 50ms read rate this is 2 seconds -- longer than any jump, landing, or
 // one-off dropped read, short enough to park the servo promptly.
-constexpr uint8_t MPU_FAULT_SAMPLES = 40;
+constexpr uint8_t IMU_FAULT_SAMPLES = 40;
 
 // How often to retry the bus/sensor while faulted.
-constexpr uint32_t MPU_RECOVERY_INTERVAL_MS = 1000;
+constexpr uint32_t IMU_RECOVERY_INTERVAL_MS = 1000;
 
 // --- Flip recovery motion (asfFlip only -- see the section header) --------
 //
@@ -891,6 +1121,27 @@ constexpr uint32_t CONSOLE_BAUD = 115200;
 constexpr bool CONSOLE_CHANNEL_MONITOR_DEFAULT = true;
 constexpr uint32_t CONSOLE_CHANNEL_MONITOR_INTERVAL_MS = 500;
 
+// Which raw channel values ride on the end of that monitor line. The line
+// always carries the link counters, the throttle/steering outputs and the
+// knife/trigger states; this selects the C<n>=<us> list that follows them.
+//
+//   ccNone   - no per-channel values. The line ends at TRIG=(...). Use this
+//              when the channels are known to be right and the ~110 characters
+//              they cost per line are better spent on console bandwidth.
+//   ccMapped - only the channels this firmware actually uses: CH_THROTTLE,
+//              CH_STEERING, CH_KNIFE, CH_TRIGGER_ARM and CH_TRIGGER_FIRE
+//              (section 2), in channel order, each printed once. A channel a
+//              disabled feature would have used is left out with it. This is
+//              the mode for watching a switch: five values instead of sixteen.
+//   ccAll    - every decoded channel, C1 through C16. The ground truth for
+//              "which channel is my switch actually on" -- a switch on a
+//              channel nothing is mapped to is only visible here.
+//
+// ccAll by default: a channel mapping mistake is the first thing to rule out,
+// and it can only be ruled out by seeing the channels the firmware is NOT
+// listening to. Cycle at runtime with the "chvals" console command.
+constexpr eConsoleChannels CONSOLE_CHANNEL_VALUES = ccAll;
+
 // Whether bytes the CRSF parser could not fit into a frame -- usually
 // ExpressLRS log output on the same pad as the channel data -- are forwarded
 // to the console. Off by default: that spam interleaved into the channel
@@ -898,38 +1149,36 @@ constexpr uint32_t CONSOLE_CHANNEL_MONITOR_INTERVAL_MS = 500;
 // with the "log" command.
 constexpr bool CONSOLE_LOG_RECEIVER_DEFAULT = false;
 
-// Whether the terminal output carries accelerometer data, and in what form.
+// Where the orientation sensor readout goes, and how often. What the readout
+// contains is the next setting, CONSOLE_IMU_VALUES.
 //
-//   caOff    - no accelerometer anywhere in the console output. The channel
+//   caOff    - no sensor data anywhere in the console output. The channel
 //              monitor line is receiver/throttle/steering/knife/trigger only.
-//   caInline - the readings are appended to the channel monitor line, so
+//   caInline - the readout is appended to the channel monitor line, so
 //              orientation and channels are read off one timestamped row:
 //
 //                ... TRIG=DISARMED(...) ACC=X-66.4/Y-166.3/Z113.2 FLIP=TRUE
 //
 //              This adds NO extra console traffic beyond the ~30 characters
-//              on a line that was being printed anyway.
-//   caLine   - the readings get their own line at CONSOLE_ACCEL_INTERVAL_MS,
-//              in the original format:
+//              on a line that was being printed anyway. It rides on that
+//              line, though, so it prints NOTHING while the channel monitor
+//              is off (CONSOLE_CHANNEL_MONITOR_DEFAULT, "channels") -- use
+//              caLine to watch the sensor without the channels.
+//   caLine   - the readout gets its own line at CONSOLE_ACCEL_INTERVAL_MS,
+//              same fields, same format, no channel data:
 //
-//                X;-66.4 , Y;-166.3 , Z;113.2 FLIP=TRUE
+//                ACC=X-66.4/Y-166.3/Z113.2 FLIP=TRUE
 //
-//              Use this when the MPU6050 itself is what is being looked at
-//              and it needs sampling faster than the channel monitor prints.
+//              Use this when the sensor itself is what is being looked at
+//              and it needs sampling faster than the channel monitor prints,
+//              or when the channel monitor is off altogether.
 //
-// X/Y are the accelerometer-derived pitch and roll, Z is the angle from
-// upright that flip detection acts on, and FLIP is whether the car currently
-// reads as overturned. "ACC=NOMPU" in place of the numbers means the sensor is
-// not returning usable gravity readings (see section 9) -- which is a
-// different thing from the car being level, and is why it is not printed as
-// an angle.
-//
-// caOff by default. At CONSOLE_ACCEL_INTERVAL_MS caLine prints four times a
-// second against the channel monitor's twice, so the lines that matter for
+// At CONSOLE_ACCEL_INTERVAL_MS caLine prints four times a second against the
+// channel monitor's twice, so with both running the lines that matter for
 // diagnosing the receiver end up buried two-to-one in orientation data -- and
 // at 115200 baud the two together are enough console traffic to start costing
-// CRSF frames. caInline avoids that entirely and is the better choice unless
-// the extra sample rate is actually wanted.
+// CRSF frames. caInline avoids that entirely and is the better choice when
+// both are wanted at once, unless the extra sample rate is actually needed.
 //
 // This is the printing only. The sensor keeps running in every mode: the same
 // readings feed the movement alarm in section 8, the flip recovery in section
@@ -937,9 +1186,71 @@ constexpr bool CONSOLE_LOG_RECEIVER_DEFAULT = false;
 // affected by this.
 //
 // Toggle at runtime with the "accel" console command, which cycles the same
-// three modes
-constexpr eConsoleAccel CONSOLE_ACCEL_OUTPUT = caOff;
+// three modes.
+constexpr eConsoleAccel CONSOLE_ACCEL_OUTPUT = caLine;
 constexpr uint32_t CONSOLE_ACCEL_INTERVAL_MS = 250; // caLine only
+
+// What the sensor readout consists of, wherever CONSOLE_ACCEL_OUTPUT puts it.
+//
+//   ivAngles    - the derived orientation, which is what the firmware acts on:
+//
+//                   ACC=X-66.4/Y-166.3/Z113.2 FLIP=TRUE
+//
+//                 X/Y are the filtered pitch and roll, Z is the angle from
+//                 upright that flip detection acts on (section 9), FLIP is
+//                 whether the car currently reads as overturned.
+//   ivAccel     - the raw accelerometer, in g, on the sensor's own axes, and
+//                 the largest total acceleration seen since the previous
+//                 line:
+//
+//                   ACCEL_G=X0.02/Y-0.01/Z0.99 PEAK_G=1.03
+//
+//                 Upright and still this reads ~1.0 on one axis and ~0 on the
+//                 other two, which is the quickest check of how the board is
+//                 mounted (FLIP_UP_AXIS_SIGN) and whether IMU_TYPE matches the
+//                 part fitted: the wrong driver gives numbers that move with
+//                 the car but never sum to 1g. PEAK_G is what the impact
+//                 trigger (section 7) sees: the X/Y/Z are the latest sample,
+//                 which a hit is over long before, but the peak holds every
+//                 sample in between, so this is how IMPACT_THRESHOLD_G is
+//                 set -- hit the wall, read the number.
+//   ivGyro      - the raw gyro, in degrees per second, on the sensor's own
+//                 axes:
+//
+//                   GYRO_DPS=X0.3/Y-1.2/Z0.0
+//
+//                 Reads ~0 on every axis at rest; the drift left over is what
+//                 the complementary filter in section 9 exists to cancel.
+//   ivAccelGyro - both raw groups, no derived angles.
+//   ivAll       - the angles followed by both raw groups.
+//
+// The raw groups print whenever the sensor answered on the bus, including
+// while the firmware has declared it unhealthy -- that is the case where the
+// raw numbers are wanted, since they show WHY the gravity check is failing.
+// The angles, by contrast, print as "ACC=NOIMU" whenever the sensor is not
+// returning usable gravity readings (see section 9): unusable is a different
+// thing from level, and is not printed as an angle. "NOIMU" on a raw group
+// means the bus read itself failed.
+//
+// ivAngles by default. The raw groups are each ~28 characters more per line,
+// which on the channel monitor line at 115200 baud is not free (see the note
+// on console traffic above). Cycle at runtime with the "imu" console command.
+// --- Raw wire capture ---------------------------------------------------
+//
+// How many bytes the "raw" console command captures. One SBUS frame is 25
+// bytes and one CRSF channels frame is 26, so 75 is three frames of either --
+// enough to see the repeating structure and where the gaps fall, which is
+// what identifies the format. Each byte costs about 7 characters of output.
+constexpr unsigned int CONSOLE_RAW_CAPTURE_BYTES = 75;
+
+// Whether a capture is armed automatically at boot, so the first bytes the
+// board ever sees are the ones recorded. Use this when the receiver only
+// sends during a window that is hard to catch by typing a command, or when
+// the console input is not wired. Off normally: it prints a 75 byte dump once
+// per power-up whether or not anyone wanted one.
+constexpr bool CONSOLE_RAW_CAPTURE_AT_BOOT = false;
+
+constexpr eConsoleImuValues CONSOLE_IMU_VALUES = ivAccelGyro;
 
 
 // =====================================================================
@@ -978,3 +1289,83 @@ constexpr unsigned int TELEMETRY_INTERVAL_ELRS_MS = 250;
 // room to spare.
 constexpr uint8_t TELEMETRY_QUEUE_SLOTS = 4;
 constexpr uint8_t TELEMETRY_SLOT_LEN = 16;
+
+
+// =====================================================================
+// 13. HARDWARE SELECTOR PADS
+//
+// Two solder jumpers on the board, read once at boot, for the settings that
+// are a property of HOW THIS BOARD IS WIRED rather than of how the car is
+// driven. They exist so one binary can serve a board built for an SBUS
+// receiver and a board built for ExpressLRS, without a rebuild and without a
+// console command that could be typed by accident.
+//
+// Pads are PIN_CFG_PAD0/PIN_CFG_PAD1 in target.h (PB15 and PB14 on the
+// Bluepill). Each is a two-pad footprint: one half on the pin, one half on
+// GND, bridged with solder. The pin also wants a 10k pull-up to 3V3 and 100nF
+// to GND -- the internal pull-up alone is 30-50k, too high an impedance to
+// leave floating near a 2.5W video transmitter.
+//
+//   OPEN (no solder)  use the compile-time setting from section 1
+//   BRIDGED (to GND)  use the alternative named below
+//
+// An open pad always means "whatever this firmware was built with", so a
+// board with no jumpers fitted behaves exactly as it would without this
+// feature. A pad can only move a setting away from config.h, never to some
+// third thing neither file asked for.
+//
+// Deliberately NOT on a pad: AUX_SERVO_FUNCTION (section 5). Knife versus
+// flip arm means physically changing what is bolted to the servo horn, so
+// there is nothing to gain from selecting it in the field -- and a misread
+// pad would sweep whichever actuator is not fitted. It is also the one
+// selector that costs flash to make runtime, because constexpr currently
+// folds the unselected state machine out of the build entirely.
+// =====================================================================
+
+// Master switch. False ignores the pads entirely and runs on section 1, on a
+// board that has them fitted. Boards whose target.h defines no pads ignore
+// them regardless -- see CFG_PADS_PRESENT in target.h.
+constexpr bool CFG_PADS_ENABLED = true;
+
+// How many pads there are. Raising this needs a matching PIN_CFG_PADn in
+// target.h and an entry in CFG_PAD_PINS in hwconfig.cpp.
+constexpr unsigned int CFG_PAD_COUNT = 2;
+
+// --- Pad 0 (PIN_CFG_PAD0, PB15): receiver protocol --------------------
+//
+// Which receiver is physically plugged into USART_INPUT. Open runs
+// RECEIVER_PROTOCOL from section 1; bridged runs the protocol below.
+//
+// rpSbus is the useful thing to strap to, because it is the one that also
+// changes the wire format: CrsfSerial reopens the port at 100000 baud 8E2
+// instead of RECEIVER_BAUD 8N1, and turns telemetry off, since SBUS has no
+// back-channel. Both of those follow automatically from the protocol -- there
+// is nothing else to set.
+constexpr unsigned int CFG_PAD_PROTOCOL = 0;
+constexpr eReceiverProtocol CFG_PAD_PROTOCOL_BRIDGED = rpCrsf;
+
+// --- Pad 1 (PIN_CFG_PAD1, PB14): receiver telemetry -------------------
+//
+// Whether the receiver has both pads wired. A half duplex receiver carries
+// both directions on one pad, and writing telemetry onto it lands on top of
+// the channel data it is trying to send us -- which is a fact about the
+// receiver that is soldered to this board, not a preference, and is exactly
+// what a strap should carry. Open runs RECEIVER_TELEMETRY from section 1;
+// bridged forces telemetry off.
+//
+// Only meaningful when the link is CRSF or ELRS. SBUS has no back-channel in
+// the first place, so with pad 0 bridged this one changes nothing.
+constexpr unsigned int CFG_PAD_TELEMETRY = 1;
+constexpr bool CFG_PAD_TELEMETRY_BRIDGED = false;
+
+// --- Reading ----------------------------------------------------------
+//
+// Time for the 10k/100nF on each pad to charge after the pull-up is enabled,
+// before the first sample is taken. The RC is 1ms; this is five of them.
+constexpr uint32_t CFG_PAD_SETTLE_MS = 5;
+
+// Samples per pad, 1ms apart, and how many must read LOW to call the pad
+// bridged. A simple majority, so one sample corrupted by RF pickup cannot
+// decide how the receiver is parsed for the rest of the drive.
+constexpr unsigned int CFG_PAD_SAMPLES = 5;
+constexpr unsigned int CFG_PAD_AGREE = 4;

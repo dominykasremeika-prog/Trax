@@ -1,0 +1,38 @@
+      -------------------------------------------------------------------
+                        STM32CubeProgrammer v2.16.0
+      -------------------------------------------------------------------
+
+ST-LINK SN  : 066BFF485550755187121723
+ST-LINK FW  : V2J37S7
+Voltage     : 3.25V
+Device ID   : 0x410
+Device name : STM32F101/F102/F103 Medium-density
+Flash size  : 64 KBytes
+
+Memory Programming ...
+Opening and parsing file: firmware.elf
+  File          : firmware.elf
+  Size          : 53.25 KB
+  Address       : 0x08000000
+
+Erasing memory corresponding to segment 0:
+Erasing internal memory sectors [0 53]
+Download in Progress:
+
+[= ]   2%
+[====                                              ]  25%
+[=========================                         ]  50%
+[=====================================             ]  75%
+[==================================================] 100%
+
+File download complete
+Time elapsed during download operation: 00:00:03.123
+
+Verifying ...
+
+Download verified successfully
+
+RUNNING Program ...
+  Address:      : 0x8000000
+Application is running, Please Hold on...
+Start operation achieved successfully

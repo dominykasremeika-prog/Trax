@@ -1,0 +1,13 @@
+      -------------------------------------------------------------------
+                        STM32CubeProgrammer v2.16.0
+      -------------------------------------------------------------------
+
+ST-LINK SN  : 066BFF485550755187121723
+ST-LINK FW  : V2J37S7
+Board       : --
+Voltage     : 3.24V
+SWD freq    : 4000 KHz
+Connect mode: Under Reset
+Reset mode  : Hardware reset
+
+Error: No STM32 target found! If your product embeds Debug Authentication, please perform a discovery using Debug Authentication

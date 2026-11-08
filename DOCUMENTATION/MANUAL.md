@@ -2,7 +2,8 @@
 
 STM32F103 ("Blue Pill") receiver-to-PWM controller for an ExpressLRS/CRSF RC
 car, with throttle shaping, steering limits, a cutting blade or self-righting
-arm, an armed trigger output, and an unattended alarm.
+arm, an armed trigger output, and an unattended alarm that ships switched
+off.
 
 Every value quoted in this manual is the one currently set in
 `include/config.h`. If you change a setting, the manual's numbers change with
@@ -56,16 +57,20 @@ the car.
 
 **The trigger output must never fire unintentionally.** `PB5` is driven LOW the
 instant the firmware starts, and only goes HIGH after two separate switches
-have both been held on over a valid radio link. It is nevertheless an undriven
-floating input for the brief moment between physical power-on and the firmware
-running, which no firmware can control. **If the mechanism on that pin can
-react to a floating input, fit an external pull-down resistor on PB5.** The
-firmware interlock is not a substitute for that.
+have both been held on over a valid radio link, no sooner than **5 minutes**
+after power-up, and never at all in a session in which either switch was found
+on at power-up or at the moment that five minutes ran out. It is nevertheless an undriven floating input for the brief moment
+between physical power-on and the firmware running, which no firmware can
+control. **If the mechanism on that pin can react to a floating input, fit an
+external pull-down resistor on PB5.** The firmware interlock is not a
+substitute for that.
 
-**The alarm can fire while nobody is with the car.** Once the car has been
-driven for long enough to qualify, losing the radio link for long enough — or
-having the car moved — drives the trigger output. Switching the transmitter
-back on is what stops it.
+**The alarm can fire while nobody is with the car — if you switch it on.** It
+is **off by default** (`ALARM_ENABLED`, section 8), and while it is off the
+trigger output answers to the arm and fire switches and to nothing else.
+Switched on, losing the radio link for long enough — or having the car moved —
+drives the trigger output, once the car has been driven for long enough to
+qualify. Switching the transmitter back on is what stops it.
 
 ---
 
@@ -80,11 +85,15 @@ The board sits between an ExpressLRS receiver and the car's ESC and servos. It:
   stop;
 - drives one aux servo as **either** a cutting blade **or** a self-righting
   arm — never both, because they share the same output pin;
-- drives an armed trigger output guarded by two switches and a safe-start
-  interlock;
-- watches an MPU6050 for orientation, and reports tilt and battery voltage back
+- drives an armed trigger output guarded by two switches, a safe-start
+  interlock, a five-minute lockout from power-up, and a permanent lockout if
+  either switch is found on at power-up or when that five minutes expires;
+- watches an orientation sensor — an LSM6DSL or an MPU6050, selected by
+  `IMU_TYPE` in `include/config.h` — and reports tilt and battery voltage back
   to the transmitter as telemetry;
-- runs an unattended alarm that fires if the car is left alone or moved.
+- can run an unattended alarm that fires if the car is left alone or moved —
+  **off by default**, and off is the state in which the trigger output obeys
+  the arm and fire switches alone.
 
 ---
 
@@ -103,8 +112,8 @@ Pin assignments for the `F103_serial` build (Blue Pill). They come from
 | Armed trigger output | **PB5** | digital, LOW at rest |
 | Status LED | **PC13** | on-board LED, active low |
 | Battery sense | **PA0** (A0) | via divider, R1 = 820, R2 = 120 |
-| MPU6050 SDA | **PB7** | I²C address `0x68` |
-| MPU6050 SCL | **PB6** | |
+| Orientation sensor SDA | **PB7** | I²C address `0x6A` (LSM6DSL) or `0x68` (MPU6050) |
+| Orientation sensor SCL | **PB6** | |
 | Debug console TX | **PA9** | USART1, 115200 8N1 |
 | Debug console RX | **PA10** | |
 | USB | micro-B | also accepts console commands |
@@ -186,8 +195,17 @@ reverses a proportional channel, e.g. `CH_STEERING = -CH4`.
 6. Confirm the knife reads `KNIFE=SAFE`, then move the latch switch off and
    back — it should go to `ARMED`. `SAFE` means the safe-start interlock has
    not yet seen the latch in its idle position, and the blade cannot fire.
-7. Confirm `TRIG=SAFESTART`, then move the arm switch off — it should go to
-   `DISARMED`.
+7. Confirm `TRIG=BOOTWAIT`. For the first **5 minutes** after power-up the
+   trigger output is held low whatever the switches do, and `BOOTWAIT` is
+   reported in place of the arm state. After 5 minutes it becomes
+   `SAFESTART`; move the arm switch off and it should go to `DISARMED`.
+8. If it reads `TRIG=LOCKOUT` instead, the arm switch **or** the fire switch
+   was on in the first frame the car received — either one is enough. The
+   output is dead for the rest of this session by design. Put both switches
+   down and power cycle the car.
+9. Leave both switches down for the whole `ARM_TIMER` wait, not just at
+   power-up. They are checked a second time the moment it expires, and a
+   switch found up then locks the output out exactly as one at boot does.
 
 Do not put the car on the ground until section 7 is done.
 
@@ -348,13 +366,16 @@ nose-down on a ramp does not confuse it.
 
 A digital output on **PB5** for an external mechanism that must never activate
 unintentionally. Two switches, a safe-start interlock, and a sustained confirm
-on both.
+on both — and underneath all of that, two interlocks on the output itself that
+neither the switches nor the alarm can be asked for past.
 
 **To fire it:**
 
-1. Hold the **arm** switch (CH5) on for `TRIGGER_CONFIRM_MS` (**250 ms**).
+1. Wait out `ARM_TIMER` (**5 minutes**) from power-up. Until then the console
+   shows `TRIG=BOOTWAIT` and PB5 stays low whatever the switches do.
+2. Hold the **arm** switch (CH5) on for `TRIGGER_CONFIRM_MS` (**250 ms**).
    Console shows `TRIG=ARMED`.
-2. With the arm switch still on, hold the **fire** switch (CH6) on for the same
+3. With the arm switch still on, hold the **fire** switch (CH6) on for the same
    250 ms. Console shows `TRIG=FIRING` and PB5 goes HIGH.
 
 **What stops it:** releasing either switch, any link loss, or any channel
@@ -363,24 +384,125 @@ debounce on the way down.
 
 **Safe start.** After power-up and after every reconnection, the arm switch
 must be observed **off** before arming is possible. Without this, a transmitter
-that powers up with both switches already flipped could arm and fire with no
-deliberate action in between. Until it is satisfied the console shows
-`TRIG=SAFESTART`.
+that powers up with the arm switch already flipped could arm with no deliberate
+action in between. Until it is satisfied the console shows `TRIG=SAFESTART`.
+
+**The five-minute boot lockout.** `ARM_TIMER` (**5 minutes**) is a blanket
+delay on the output, not on the arming logic. The switches still read, the
+arm/disarm state machine still runs and the console still reports what it sees
+— PB5 simply cannot go HIGH until it has elapsed, from either path, and nothing
+at runtime can shorten or wait it out early. It covers the window nobody is
+watching: the model being carried to where it is going, the transmitter being
+switched on, the receiver binding, or a brownout mid-handling that silently
+restarts the board. Set it to `0` to remove it.
+
+**Either switch on at boot — permanent lockout.** If CH5 **or** CH6 is reading
+on in the first valid frame received after power-up, the output is locked out
+for the whole session and can never go HIGH — again from either path, the alarm
+included. One switch is enough; they do not both have to be up. Only a power
+cycle clears it. This is not configurable.
+
+The reasoning is that a switch already up when the link comes up is not a
+firing command. It is a transmitter that was put away with it up, a model
+switched on underneath a live transmitter, or a board that has reset on its own
+with nothing touched, and in all three the operator's hands are nowhere near
+the switches.
+
+**Why either switch and not only both:**
+
+*Fire alone is the dangerous one.* `TRIGGER_CONFIRM_MS` starts counting on that
+first frame and never restarts while the switch stays up, so the fire confirm
+is already satisfied and stays satisfied for the whole session. Without this
+lockout the next deliberate arm would put PB5 HIGH the moment arming confirmed,
+with no separate pull of the trigger — the two-switch sequence collapsed into
+one action, which is the thing this feature exists to prevent.
+
+*Arm alone* is already refused by the safe-start interlock, which will not
+permit arming until it has seen that switch off. That is recoverable rather
+than a lockout — but a switch left up through a power cycle is not the same
+mistake as one flicked mid-session, and it is not worth two different answers
+to it.
+
+A channel sitting in the dead band between the two thresholds reads as neither
+on nor off and does not latch this.
+
+The console shows `TRIG=LOCKOUT` and prints a line once, when it latches:
+
+```
+Trigger: arm or fire ON at boot - output locked out for this session,
+power cycle to clear
+```
+
+"At boot" means the first frame that carries valid readings for both channels.
+There is no link and no channel data at the instant the firmware starts, so the
+first look it gets at the switches is the earliest the check can be made.
+
+**And again when `ARM_TIMER` expires.** The switches are checked a second time,
+for `ARM_TIMER_CHECK_MS` (**1 second**) from the moment the timer runs out —
+which is the moment the output stops being unconditionally dead and becomes
+something the switches can drive. Either switch reading on anywhere in that
+second latches the same permanent lockout, with its own console line:
+
+```
+Trigger: arm or fire ON when ARM_TIMER expired - output locked out for this
+session, power cycle to clear
+```
+
+This exists because the boot check cannot see it. That one samples the first
+frame after power-up and is then finished, so a switch flicked up part way
+through the wait — knocked in a pocket, caught while the model was being set
+down, or set early by someone expecting to use it — passes it untouched and is
+sitting there, already past its confirm time, at the instant the output goes
+live. **Leave both switches down for the whole wait, not just at power-up.**
+
+It latches on the first "on" seen anywhere in that second rather than one held
+for all of it, so a single glitched packet landing in the on band can cost a
+power cycle. That is deliberate: a spurious lockout costs a power cycle, and
+the failure it guards against costs a firing nobody asked for. Set
+`ARM_TIMER_CHECK_MS` to `0` to disable the second check and let `ARM_TIMER`
+expire silently.
 
 **Maximum on time.** `TRIGGER_MAX_HIGH_MS` (**30 s**) caps a single firing.
 When it expires the output drops and re-arms, so a firing is one bounded event
 rather than something that latches the feature off.
 
-Console states: `OFF` (not built for this board) · `NOLINK` · `SAFESTART` ·
-`DISARMED` · `ARMED` · `FIRING`.
+Console states: `OFF` (not built for this board) · `LOCKOUT` · `NOLINK` ·
+`BOOTWAIT` · `SAFESTART` · `DISARMED` · `ARMED` · `FIRING`.
+
+`LOCKOUT` is reported ahead of the link check, because it outlives any number
+of dropouts and reconnections. `BOOTWAIT` is reported ahead of the arm state,
+because it outranks it: the switches can be worked all the way through to
+armed-and-firing inside those five minutes and the pin will not move.
+
+See `trigger-flowchart.png` for the full decision logic — every gate between a
+flipped switch and the pin, drawn to match `alarm-flowchart.png` so the shared
+output stage reads as the one panel it is. The numbers on it are read from
+`config.h` when it is generated, so it cannot drift from the firmware.
 
 ---
 
 ## 11. The unattended alarm
 
+> **This whole section is off by default.** `ALARM_ENABLED` (section 8) is
+> `false` as shipped, and everything below describes what happens only once it
+> is set `true` and the firmware rebuilt. While it is `false` the trigger
+> output answers to `CH_TRIGGER_ARM` and `CH_TRIGGER_FIRE` alone: the
+> signal-loss countdown, the movement check, the link-qualify accounting and
+> the steering warning sweep are all inert, and losing the link simply drops
+> the output and holds it there.
+>
+> Being `constexpr`, switching it off also folds the alarm out of the build
+> rather than leaving it running and ignored — about 900 bytes of flash.
+
 A second, independent path to the same trigger output, for when the car is left
 alone. It does not use, and cannot be stopped by, the arm and fire switches —
 **switching the transmitter back on is how you silence it.**
+
+It is not, however, exempt from the two interlocks in
+[section 10](#10-the-armed-trigger). `ARM_TIMER` and the switch-on-at-boot
+lockout gate the output itself, so they apply to the alarm exactly as they
+apply to the switches. The alarm is meant to be undefeatable from the
+transmitter, not undefeatable full stop.
 
 See `alarm-flowchart.png` for the full decision logic.
 
@@ -450,6 +572,12 @@ have.
 Switching the transmitter on at any point stops everything and clears the
 latch.
 
+That table assumes the car is already past `ARM_TIMER`, which at the shipped
+5 minutes it will be long before any of this is reachable — the alarm's own
+10-minute boot delay outlasts it. Shortening the alarm's delays below
+`ARM_TIMER` does not buy anything: the output stays low until `ARM_TIMER` has
+elapsed regardless of what the alarm has decided.
+
 ---
 
 ## 12. Telemetry on the transmitter
@@ -471,7 +599,7 @@ Flight-mode words:
 | `CUT` | blade is out (knife mode) |
 | `FLIP` | righting sequence running (flip mode) |
 | `STUCK` | recovery gave up (flip mode, only if attempts are capped) |
-| `NOMPU` | orientation sensor not returning usable readings |
+| `NOIMU` | orientation sensor not returning usable readings |
 
 On ExpressLRS these are paced to one frame per 250 ms, because the uplink
 carries telemetry in a handful of slots per second. Frames that will not fit
@@ -590,8 +718,12 @@ switched off costs nothing at all at runtime.
 | Knife never fires, shows `SAFE` | Safe-start interlock has never seen the latch firmly off. Move the switch fully off, then on |
 | Knife shows `OFF` | `AUX_SERVO_FUNCTION` is not `asfKnife` |
 | Trigger will not arm, shows `SAFESTART` | Same interlock, on the arm switch |
-| `NOMPU`, or `ACC=NOMPU` | MPU6050 not answering, or its readings are not plausible gravity. Check PB6/PB7 and the 3.3 V supply |
-| Alarm never fires | The car has not been driven for 5 minutes since power-up, or is still inside the 10-minute boot delay |
+| Trigger shows `BOOTWAIT`, nothing fires | Within `ARM_TIMER` (5 min) of power-up. The output is held low by design — wait it out |
+| Trigger shows `LOCKOUT`, nothing fires, ever | Either switch was on when the car booted, **or** was on when `ARM_TIMER` expired — the console line says which. Put both down and power cycle the car; nothing else clears it |
+| Trigger worked yesterday, shows `LOCKOUT` today after a normal-looking start | A switch was up during the `ARM_TIMER` wait rather than at power-up. Both switches must stay down for the whole wait, not just at switch-on |
+| Trigger armed and fired but PB5 never moved | `BOOTWAIT` or `LOCKOUT` — both gate the pin, not the arming, so the state machine reaches `ARMED` either way. Check the `TRIG=` state, not the switches |
+| `NOIMU`, or `ACC=NOIMU` | The orientation sensor is not answering, or its readings are not plausible gravity. Check PB6/PB7, the 3.3 V supply, and that `IMU_TYPE` matches the part actually fitted — the boot banner prints it as `imu=` |
+| Alarm never fires | `ALARM_ENABLED` is `false` — it is off by default. If it is on: the car has not been driven for 5 minutes since power-up, or is still inside the 10-minute boot delay |
 | Alarm fires while you are driving | It cannot — the movement check only runs with the link down. Check for a dropout |
 | Servo buzzes or gets hot at full lock | **Stop.** The rack is hitting its stop. Narrow the steering limits |
 
@@ -609,8 +741,8 @@ One file: **`include/config.h`**. It is organised into numbered sections.
 | 4 | Throttle mode, ramps, brake limit, reverse dwell |
 | 5 | Output indices, **knife/flip selection**, failsafe, LED |
 | 6 | Knife thresholds, blade positions, timings |
-| 7 | Armed trigger switches, confirm time, max on time |
-| 8 | Unattended alarm — qualification, countdown, warning, movement |
+| 7 | Armed trigger switches, confirm time, max on time, **`ARM_TIMER`**, **`ARM_TIMER_CHECK_MS`** |
+| 8 | Unattended alarm — **`ALARM_ENABLED`** (off by default), qualification, countdown, warning, movement |
 | 9 | Orientation sensor and flip recovery |
 | 10 | Battery telemetry — divider, smoothing, scale |
 | 11 | Console — baud, monitor, accelerometer readout |
@@ -627,3 +759,9 @@ of the centre, a warning longer than the countdown it precedes, an output count
 that does not match the board's pin list, or a battery divider that would
 overflow the voltage calculation all fail the build with a message naming the
 setting — they cannot be flashed.
+
+The alarm's checks are conditional on `ALARM_ENABLED`, so section 8 can be left
+exactly as it is while the alarm is off; they come back the moment it is
+switched on. The one thing with no setting at all is the switch-on-at-boot
+lockout in [section 10](#10-the-armed-trigger) — it is not tunable, and there
+is no way to build the firmware without it.

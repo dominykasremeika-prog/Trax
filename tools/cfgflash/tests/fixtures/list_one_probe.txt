@@ -1,0 +1,21 @@
+      -------------------------------------------------------------------
+                        STM32CubeProgrammer v2.16.0
+      -------------------------------------------------------------------
+
+=====  DFU Interface   =====
+
+No STM32 device in DFU mode connected
+
+===== STLink Interface =====
+
+-------- Connected ST-LINK Probes List --------
+
+ST-Link Probe 0 :
+   ST-LINK SN  : 066BFF485550755187121723
+   ST-LINK FW  : V2J37S7
+   Access Port Number  : 2
+-----------------------------------------------
+
+=====  UART Interface  =====
+
+Total number of available COM ports is 0

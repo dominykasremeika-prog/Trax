@@ -1,0 +1,178 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1990" height="1830" viewBox="0 0 1990 1830">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4a423b"/></marker></defs>
+<rect width="1990" height="1830" fill="#f7f7f5"/>
+<rect x="88" y="386" width="1182" height="340" rx="18" fill="#f0e6e6"/>
+<text x="106" y="416" font-size="16" font-weight="700" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" letter-spacing="1.2">БЛОКИРОВКА  —  два момента, когда поднятый тумблер запирает машину</text>
+<rect x="88" y="746" width="1182" height="470" rx="18" fill="#f0eade"/>
+<text x="106" y="776" font-size="16" font-weight="700" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" letter-spacing="1.2">ВЗВОД  —  первый тумблер</text>
+<rect x="88" y="1236" width="1182" height="190" rx="18" fill="#e6eef0"/>
+<text x="106" y="1266" font-size="16" font-weight="700" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" letter-spacing="1.2">ПУСК  —  второй тумблер</text>
+<rect x="1330" y="130" width="600" height="272" rx="14" fill="#ffffff" stroke="#dcd6ce"/>
+<text x="1356" y="168" font-size="17" font-weight="600" fill="#16110c" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Два тумблера</text>
+<rect x="1330" y="424" width="600" height="666" rx="14" fill="#ffffff" stroke="#dcd6ce"/>
+<text x="1356" y="462" font-size="17" font-weight="600" fill="#16110c" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Что на самом деле доходит до выхода</text>
+<rect x="1330" y="1114" width="600" height="470" rx="14" fill="#ffffff" stroke="#dcd6ce"/>
+<text x="1356" y="1152" font-size="17" font-weight="600" fill="#16110c" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Как выглядит обычный пуск с момента включения</text>
+<rect x="1330" y="1608" width="600" height="176" rx="14" fill="#ffffff" stroke="#dcd6ce"/>
+<text x="1356" y="1646" font-size="17" font-weight="600" fill="#16110c" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Что означают фигуры</text>
+<rect x="325" y="132" width="470" height="56" rx="28" fill="#2f2a24" stroke="#2f2a24" stroke-width="2"/>
+<text x="560" y="166" font-size="17" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Много раз в секунду машина проверяет:</text>
+<polygon points="560,245 820,300 560,355 300,300" fill="#fdf0d5" stroke="#c2913c" stroke-width="2"/>
+<text x="560" y="295" font-size="15" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Пульт на связи, и оба тумблера</text>
+<text x="560" y="315" font-size="15" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">читаются разумно?</text>
+<polygon points="560,442 840,500 560,558 280,500" fill="#fdf0d5" stroke="#c2913c" stroke-width="2"/>
+<text x="560" y="495" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Это первое, что машина услышала</text>
+<text x="560" y="514" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">после включения — и тумблер включён?</text>
+<polygon points="560,598 850,656 560,714 270,656" fill="#fdf0d5" stroke="#c2913c" stroke-width="2"/>
+<text x="560" y="651" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Это 1 секунда сразу после</text>
+<text x="560" y="670" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">ожидания 5 минут — и тумблер включён?</text>
+<polygon points="560,772 850,830 560,888 270,830" fill="#fdf0d5" stroke="#c2913c" stroke-width="2"/>
+<text x="560" y="825" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Тумблер взвода был ВЫКЛЮЧЕН</text>
+<text x="560" y="844" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">250 мс после подключения?</text>
+<polygon points="560,940 795,990 560,1040 325,990" fill="#fdf0d5" stroke="#c2913c" stroke-width="2"/>
+<text x="560" y="995" font-size="15" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Тумблер взвода уверенно ВКЛЮЧЁН?</text>
+<polygon points="560,1087 820,1140 560,1193 300,1140" fill="#fdf0d5" stroke="#c2913c" stroke-width="2"/>
+<text x="560" y="1135" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">…и включён без перерыва</text>
+<text x="560" y="1154" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">уже 250 мс?</text>
+<polygon points="560,1272 860,1330 560,1388 260,1330" fill="#fdf0d5" stroke="#c2913c" stroke-width="2"/>
+<text x="560" y="1325" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Тумблер пуска уверенно ВКЛЮЧЁН,</text>
+<text x="560" y="1344" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">и уже 250 мс без перерыва?</text>
+<rect x="325" y="1467" width="470" height="66" rx="10" fill="#f8dbd6" stroke="#b04b3a" stroke-width="2"/>
+<text x="560" y="1495" font-size="15" fill="#16110c" text-anchor="middle" font-weight="600" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">ЗАПРОС ВЫХОДА</text>
+<text x="560" y="1515" font-size="15" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">→ Что на самом деле доходит до выхода</text>
+<rect x="325" y="1592" width="470" height="56" rx="28" fill="#2f2a24" stroke="#2f2a24" stroke-width="2"/>
+<text x="560" y="1626" font-size="17" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">проверить снова</text>
+<rect x="905" y="255" width="310" height="90" rx="10" fill="#e2ece2" stroke="#6f9070" stroke-width="2"/>
+<text x="1060" y="287" font-size="13" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Пульта нет — всё сбрасывается.</text>
+<text x="1060" y="305" font-size="13" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Взводить придётся заново.</text>
+<text x="1060" y="323" font-size="13" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">(Тревога всё же может сработать →)</text>
+<rect x="905" y="463" width="310" height="74" rx="10" fill="#fbe4c4" stroke="#c9822f" stroke-width="2"/>
+<text x="1060" y="495" font-size="14" fill="#16110c" text-anchor="middle" font-weight="600" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">ЗАБЛОКИРОВАНО</text>
+<text x="1060" y="514" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">пока машину не выключат и не включат</text>
+<rect x="905" y="619" width="310" height="74" rx="10" fill="#fbe4c4" stroke="#c9822f" stroke-width="2"/>
+<text x="1060" y="651" font-size="14" fill="#16110c" text-anchor="middle" font-weight="600" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">ЗАБЛОКИРОВАНО</text>
+<text x="1060" y="670" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">пока машину не выключат и не включат</text>
+<rect x="905" y="793" width="310" height="74" rx="10" fill="#e2ece2" stroke="#6f9070" stroke-width="2"/>
+<text x="1060" y="825" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Ещё не взведено — тумблер взвода</text>
+<text x="1060" y="844" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">сначала должен быть выключен</text>
+<rect x="905" y="953" width="310" height="74" rx="10" fill="#e2ece2" stroke="#6f9070" stroke-width="2"/>
+<text x="1060" y="985" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Снято с взвода — мгновенно,</text>
+<text x="1060" y="1004" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">без задержки</text>
+<rect x="905" y="1115" width="310" height="50" rx="10" fill="#e2ece2" stroke="#6f9070" stroke-width="2"/>
+<text x="1060" y="1145" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">ещё подтверждается — выход выключен</text>
+<rect x="905" y="1293" width="310" height="74" rx="10" fill="#e2ece2" stroke="#6f9070" stroke-width="2"/>
+<text x="1060" y="1325" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Взведено, но не стреляет</text>
+<text x="1060" y="1344" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">выход выключен</text>
+<polygon points="1495,490 1645,530 1495,570 1345,530" fill="#fdf0d5" stroke="#c2913c" stroke-width="2"/>
+<text x="1495" y="525" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Тумблер был поднят</text>
+<text x="1495" y="544" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">при вкл. или на 5 мин?</text>
+<polygon points="1495,612 1645,652 1495,692 1345,652" fill="#fdf0d5" stroke="#c2913c" stroke-width="2"/>
+<text x="1495" y="647" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Машина включена</text>
+<text x="1495" y="666" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">меньше 5 минут назад?</text>
+<polygon points="1495,734 1645,774 1495,814 1345,774" fill="#fdf0d5" stroke="#c2913c" stroke-width="2"/>
+<text x="1495" y="769" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Кто-нибудь просит</text>
+<text x="1495" y="788" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">включить выход?</text>
+<polygon points="1495,854 1645,896 1495,938 1345,896" fill="#fdf0d5" stroke="#c2913c" stroke-width="2"/>
+<text x="1495" y="891" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Он уже включён</text>
+<text x="1495" y="910" font-size="14" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">30 секунд?</text>
+<rect x="1350" y="991" width="290" height="58" rx="29" fill="#2f2a24" stroke="#2f2a24" stroke-width="2"/>
+<text x="1495" y="1015" font-size="14" fill="#ffffff" text-anchor="middle" font-weight="600" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">выход выключен · перевзвод</text>
+<text x="1495" y="1034" font-size="14" fill="#ffffff" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">когда просить перестанут</text>
+<rect x="1703" y="504" width="210" height="52" rx="10" fill="#e2ece2" stroke="#6f9070" stroke-width="2"/>
+<text x="1808" y="526" font-size="13" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">выход выключен</text>
+<text x="1808" y="544" font-size="13" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">до выкл./вкл. машины</text>
+<rect x="1703" y="628" width="210" height="48" rx="10" fill="#e2ece2" stroke="#6f9070" stroke-width="2"/>
+<text x="1808" y="657" font-size="15" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">выход выключен</text>
+<rect x="1703" y="750" width="210" height="48" rx="10" fill="#e2ece2" stroke="#6f9070" stroke-width="2"/>
+<text x="1808" y="779" font-size="15" fill="#16110c" text-anchor="middle" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">выход выключен</text>
+<rect x="1703" y="872" width="210" height="48" rx="10" fill="#f8dbd6" stroke="#b04b3a" stroke-width="2"/>
+<text x="1808" y="901" font-size="15" fill="#16110c" text-anchor="middle" font-weight="600" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">выход включён</text>
+<rect x="1364" y="1668" width="46" height="24" rx="9" fill="#2f2a24" stroke="#2f2a24" stroke-width="2"/>
+<rect x="1656" y="1668" width="46" height="24" rx="9" fill="#e6edf5" stroke="#5b7ea6" stroke-width="2"/>
+<rect x="1364" y="1708" width="46" height="24" rx="9" fill="#fdf0d5" stroke="#c2913c" stroke-width="2"/>
+<rect x="1656" y="1708" width="46" height="24" rx="9" fill="#e2ece2" stroke="#6f9070" stroke-width="2"/>
+<rect x="1364" y="1748" width="46" height="24" rx="9" fill="#f8dbd6" stroke="#b04b3a" stroke-width="2"/>
+<rect x="1656" y="1748" width="46" height="24" rx="9" fill="#fbe4c4" stroke="#c9822f" stroke-width="2"/>
+<path d="M 560,188 L 560,245" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<path d="M 560,355 L 560,442" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<path d="M 560,558 L 560,598" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<path d="M 560,714 L 560,772" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<path d="M 560,888 L 560,940" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<path d="M 560,1040 L 560,1087" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<path d="M 560,1193 L 560,1272" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<path d="M 560,1388 L 560,1467" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<path d="M 560,1533 L 560,1592" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<path d="M 820,300 L 905,300" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="826" y="288" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">НЕТ</text>
+<path d="M 840,500 L 905,500" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="846" y="488" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">ДА</text>
+<path d="M 850,656 L 905,656" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="856" y="644" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">ДА</text>
+<path d="M 850,830 L 905,830" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="856" y="818" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">НЕТ</text>
+<path d="M 795,990 L 905,990" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="801" y="978" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">НЕТ</text>
+<path d="M 820,1140 L 905,1140" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="826" y="1128" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">НЕТ</text>
+<path d="M 860,1330 L 905,1330" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="866" y="1318" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">НЕТ</text>
+<path d="M 1645,530 L 1703,530" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="1665" y="522" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">ДА</text>
+<path d="M 1645,652 L 1703,652" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="1665" y="644" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">ДА</text>
+<path d="M 1645,774 L 1703,774" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="1665" y="766" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">НЕТ</text>
+<path d="M 1645,896 L 1703,896" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="1665" y="888" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">НЕТ</text>
+<path d="M 1495,570 L 1495,612" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="1505" y="592" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">НЕТ</text>
+<path d="M 1495,692 L 1495,734" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="1505" y="714" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">НЕТ</text>
+<path d="M 1495,814 L 1495,854" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="1505" y="836" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">ДА</text>
+<path d="M 1495,938 L 1495,991" fill="none" stroke="#4a423b" stroke-width="2.2" marker-end="url(#ar)"/>
+<text x="1505" y="960" font-size="14" fill="#6b625a" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">ДА</text>
+<text x="60" y="66" font-size="31" fill="#16110c" text-anchor="start" font-weight="600" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Триггер — как его запускают два тумблера на пульте</text>
+<text x="60" y="96" font-size="16" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Как машина решает, что выход должен включиться</text>
+<text x="60" y="122" font-size="16" fill="#16110c" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Каждый вопрос ниже задаётся заново много раз в секунду. Потеря пульта забывает всё, кроме блокировки.</text>
+<text x="574" y="370" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">ДА</text>
+<text x="574" y="574" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">НЕТ</text>
+<text x="574" y="730" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">НЕТ</text>
+<text x="574" y="904" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">ДА</text>
+<text x="574" y="1056" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">ДА</text>
+<text x="574" y="1210" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">ДА</text>
+<text x="574" y="1404" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">ДА</text>
+<text x="1356" y="200" font-size="14" fill="#16110c" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Первый взводит. Второй стреляет. Оба должны быть</text>
+<text x="1356" y="222" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">включены уверенно: тумблер на полпути — ни то, ни</text>
+<text x="1356" y="244" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">другое. Полпути снимает взвод, но никогда не</text>
+<text x="1356" y="266" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">взводит и не блокирует машину.</text>
+<text x="1356" y="288" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Если сигнал любого тумблера — мусор, машина</text>
+<text x="1356" y="310" font-size="14" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">считает, что пульта нет вовсе.</text>
+<text x="1356" y="332" font-size="14" fill="#16110c" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Выход не включится, пока ОБА тумблера не будут</text>
+<text x="1356" y="354" font-size="14" fill="#16110c" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">включены, именно в этом порядке, каждый 250 мс.</text>
+<text x="1356" y="1076" font-size="13" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">От этих тумблеров или от тревоги — см. alarm-flowchart-plain-ru.png</text>
+<text x="1356" y="1186" font-size="14" fill="#16110c" text-anchor="start" font-weight="600" font-family="Consolas, Menlo, monospace">0:00</text>
+<text x="1502" y="1186" font-size="13" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">машину включили: выход сразу прижат</text>
+<text x="1356" y="1228" font-size="14" fill="#16110c" text-anchor="start" font-weight="600" font-family="Consolas, Menlo, monospace">0:00 – 5:00</text>
+<text x="1502" y="1228" font-size="13" fill="#16110c" text-anchor="start" font-weight="600" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">ожидание: выход не включится, кто бы ни просил</text>
+<text x="1356" y="1270" font-size="14" fill="#16110c" text-anchor="start" font-weight="600" font-family="Consolas, Menlo, monospace">1-й сигнал</text>
+<text x="1502" y="1270" font-size="13" fill="#16110c" text-anchor="start" font-weight="600" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">тумблер уже включён → блокировка до перезапуска</text>
+<text x="1356" y="1312" font-size="14" fill="#16110c" text-anchor="start" font-weight="600" font-family="Consolas, Menlo, monospace">5:00</text>
+<text x="1502" y="1312" font-size="13" fill="#16110c" text-anchor="start" font-weight="600" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">ожидание кончилось; 1 секунда: тумблер вкл → блокировка</text>
+<text x="1356" y="1354" font-size="14" fill="#16110c" text-anchor="start" font-weight="600" font-family="Consolas, Menlo, monospace">пульт</text>
+<text x="1502" y="1354" font-size="13" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">не взведено, пока взвод не будет выключен 250 мс</text>
+<text x="1356" y="1396" font-size="14" fill="#16110c" text-anchor="start" font-weight="600" font-family="Consolas, Menlo, monospace">взвод вкл</text>
+<text x="1502" y="1396" font-size="13" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">взведено через 250 мс</text>
+<text x="1356" y="1438" font-size="14" fill="#16110c" text-anchor="start" font-weight="600" font-family="Consolas, Menlo, monospace">пуск вкл</text>
+<text x="1502" y="1438" font-size="13" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">выход включён через 250 мс</text>
+<text x="1356" y="1480" font-size="14" fill="#16110c" text-anchor="start" font-weight="600" font-family="Consolas, Menlo, monospace">+30 с</text>
+<text x="1502" y="1480" font-size="13" fill="#6b625a" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">выход снят; выключен, пока пуск не отпустят</text>
+<text x="1356" y="1528" font-size="14" fill="#16110c" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">Потеряли пульт в любой момент — всё сбрасывается, взводить</text>
+<text x="1356" y="1550" font-size="14" fill="#16110c" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">придётся заново. Переживает это только блокировка.</text>
+<text x="1424" y="1687" font-size="14" fill="#16110c" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">начало / конец</text>
+<text x="1716" y="1687" font-size="14" fill="#16110c" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">что-то происходит</text>
+<text x="1424" y="1727" font-size="14" fill="#16110c" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">вопрос</text>
+<text x="1716" y="1727" font-size="14" fill="#16110c" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">не стреляет</text>
+<text x="1424" y="1767" font-size="14" fill="#16110c" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">выход включён</text>
+<text x="1716" y="1767" font-size="14" fill="#16110c" text-anchor="start" font-weight="400" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif">заблокировано</text>
+</svg>

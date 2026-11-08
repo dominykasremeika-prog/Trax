@@ -1,0 +1,18 @@
+      -------------------------------------------------------------------
+                        STM32CubeProgrammer v2.16.0
+      -------------------------------------------------------------------
+
+ST-LINK SN  : 0670FF383333434B43215437
+ST-LINK FW  : V2J39S7
+Board       : NUCLEO-F407ZG
+Voltage     : 3.27V
+SWD freq    : 4000 KHz
+Connect mode: Under Reset
+Reset mode  : Hardware reset
+Device ID   : 0x413
+Revision ID : Rev Z
+Device name : STM32F405/F415/F407/F417
+Flash size  : 1 MBytes
+Device type : MCU
+Device CPU  : Cortex-M4
+BL Version  : 0x31
