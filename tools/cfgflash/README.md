@@ -55,9 +55,13 @@ variant `Generic_F103Cx`.
 
 ## The window
 
+Two views, switched by the CONFIG / MONITOR buttons in the header. CONFIG
+edits what the firmware will be built with; MONITOR reads back what the board
+on the other end of the debug console is actually doing.
+
 ```
 ┌────────────────────────────────────────────────────────────┐
-│ CFG-FLASH                        ENV  LANG  [SETTINGS]     │
+│ CFG-FLASH            CONFIG MONITOR  ENV LANG [SETTINGS]   │
 ├────────────────────────────────────────────────────────────┤
 │ BOARD STATUS  PROBE  FW  MCU  DEV ID  FLASH  VTARGET  STATE│
 ├──────────────┬─────────────────────────────────────────────┤
@@ -78,6 +82,138 @@ variant `Generic_F103Cx`.
 - **DIFF** shows a unified diff against the file on disk before you commit to it.
 - **FLASH** runs the whole sequence: save if dirty → build → write → verify →
   reset, stopping at the first non-zero exit code.
+
+---
+
+## Seeing the settings, not just reading them
+
+Selecting **THROTTLE** or **STEERING** draws the settings in that group above
+the table, and the drawing follows the editors live — drag a slider and the
+curve moves before anything is saved.
+
+**Throttle** is plotted against time, not stick position, because the ramps
+are rate limits: the stick is already at the endpoint and the question is what
+the ESC receives on the way there. A stick-position chart would be a straight
+line and would say nothing.
+
+```
+ 2000 |                                    ____----‾‾‾   POWER
+      |                       ___----‾‾‾
+ 1550 |‾\__--‾‾                                          <- free zone: a step,
+ 1500 |======================================               not a ramp
+      |\___                                              BRAKE
+ 1150 |     ‾‾‾---___
+      +------------------------------------------------
+      0          400         800        1200   ms
+```
+
+- The **step at t=0** is `THROTTLE_RAMP_START_PCT` — travel handed straight to
+  the ESC, drawn as the band around neutral.
+- The **curve** is `THROTTLE_RAMP_MODE`: `trExponential` accelerates (squared
+  progress, as the firmware computes it), `trLinear` is a straight line.
+- **Where the brake trace stops** is `THROTTLE_BRAKE_LIMIT_PCT`, which scales
+  the brake side rather than clipping it.
+- The faint third trace is a **full reversal** — brake to neutral, the flat
+  `THROTTLE_REVERSE_DWELL_MS` hold, then the launch out the other side. That
+  flat section is the part nobody predicts from the numbers.
+- `tmCalibration` is drawn as the instant jump it is.
+
+**Steering** shows stick position in against servo pulse out, with the allowed
+band shaded and the limits marked. The useful thing is where the line stops:
+the flat ends are the part of the stick throw that does nothing, and the kink
+at centre is asymmetric limits. A travel bar above it gives the one number
+worth checking against the linkage — how much of full lock is actually used.
+
+**The maths mirrors the firmware.** Every curve is computed the way
+`src/outputs.cpp` computes it: the same free zone, the same proportional
+duration, the same squared progress, the same brake scaling. That is what the
+tests in `tests/test_visualizers.py` pin — a graph that drifted from the
+firmware would be worse than the numbers it replaced, because it would be
+believed.
+
+### Sliders
+
+Numeric settings get a slider beside the spin box wherever a sensible span
+exists — pulse widths, percentages, g thresholds, sample counts. The slider
+covers the useful range; the spin box keeps the full range the type allows. It
+is an input and never a constraint: a value outside the slider's span parks
+the handle at the end and is kept exactly as typed.
+
+Settings with no sensible span get no slider. A `uint32_t` spans four billion,
+and a slider across that has no useful resolution at any pixel — `ARM_TIMER`
+and the alarm timeouts are in that group, which is why they stay plain spin
+boxes.
+
+---
+
+## The MONITOR view
+
+The live half. It opens the board's debug console (`CONSOLE_BAUD`, read from
+`config.h` rather than assumed) and shows what the firmware reports:
+
+```
+┌────────────────────────────────────────────────────────────┐
+│ PORT COM10  BAUD 115200  RESCAN  CONNECT        STREAMING  │
+├──────────────────────────────┬─────────────────────────────┤
+│ RECEIVER LINK                │ OUTPUTS                     │
+│  PROTOCOL STATE RATE LQ …    │  THR TARGET/OUTPUT STEERING │
+│ BOARD                        │  KNIFE TRIGGER FLIPPED      │
+│  BUILD PROTOCOL AUX IMU CFG  │ ORIENTATION SENSOR          │
+│ CHANNELS                     │  PITCH ROLL TILT PEAK       │
+│  C1 THR ▓▓▓▓▓▌    1500       │  ACCEL  X ──▓▌  +0.98 g     │
+│  C2     ▓▓▓▌      1320       │  GYRO   X ─▌    -1.80       │
+│  …                           │ CONSOLE                     │
+│                              │  > chvals                   │
+└──────────────────────────────┴─────────────────────────────┘
+```
+
+| Panel | What it answers |
+|---|---|
+| RECEIVER LINK | Is anything arriving, and is it decoding? The counters distinguish the failure modes — bytes with no frames is the wrong wire format, frames with RF DOWN is a bind problem |
+| BOARD | Which binary is running, from the boot banner's build stamp, and every compile-time choice it was built with |
+| CHANNELS | All 16 decoded values in microseconds, with the mapped ones tagged THR/STR/KNIFE/ARM/FIRE. A reading outside 900–2100 µs is drawn red, because "not telling us anything" and "at its endpoint" are different faults |
+| OUTPUTS | Commanded throttle target vs output — the gap is every ramp and limit — plus steering, and the knife and trigger state machines |
+| ORIENTATION SENSOR | Pitch, roll, angle from upright, and the raw accelerometer and gyro. `NO IMU` rather than a zero, since unusable readings are not the same as level |
+| CHANNEL SPAN | How far each channel has wandered since the last reset, shown as `±n` and as a shaded band behind the bar. This is "the wheels twitch on their own" turned into a number |
+| CONSOLE | The board's log lines, plus buttons for the display commands (`channels`, `chvals`, `accel`, `imu`, `log`, `raw`) and a free text entry |
+
+Channel labels come from the board where it has said (the boot banner and the
+monitor line) and from `config.h` before it has — a console attached after the
+board booted would otherwise show no labels at all. Where the two disagree the
+board wins, and the stale label is dropped rather than leaving two channels
+claiming the same function.
+
+### Finding channel noise
+
+`±n` beside each channel is its peak-to-peak since RESET SPAN, and the shaded
+band behind the bar is the same thing drawn to scale. Leave the sticks alone,
+reset, and wait:
+
+- **A small steady span on one channel** (a few µs) is ordinary receiver
+  wander. It is what makes a servo hunt, because nothing between the channel
+  and the servo filters it. `STEERING_DEADBAND_US` in section 3 is the fix —
+  set it a little above the span you measure.
+- **A span of hundreds of µs on an otherwise quiet channel** is a corrupt
+  frame getting through, not noise. On SBUS that is possible by design: the
+  format carries no CRC, so a frame is accepted on its header and end byte
+  alone. Check `SHORT` and the link quality.
+
+**It cannot change a setting on a running board, and nothing can.** The
+firmware's settings are `constexpr` — folded into the binary at compile time,
+so there is no runtime parameter store to write to. That is deliberate in the
+firmware: a limit set to "off" costs nothing at runtime and a switched-off
+feature mostly vanishes from the build. Changing a setting means edit, build,
+flash, which is what the CONFIG view is for. The console commands only change
+what the board prints.
+
+Typing commands needs the console **RX** line wired as well as TX (PA10 as
+well as PA9 on the bluepill target). With only TX connected the view still
+shows everything; the buttons simply have nowhere to send to.
+
+Parsing lives in `console_protocol.py` with no Qt in it, so it is unit-tested
+against recorded console output — the format is defined by `src/console.cpp`
+and changes with it, and a field that silently stopped being recognised would
+look exactly like a board that had stopped sending.
 
 ---
 
@@ -241,3 +377,7 @@ against recorded output, and EN/UK catalog parity.
   output; the write to silicon is not.
 - An EXPR rewrite leaves a stale trailing comment, as described above.
 - `OUTPUT_FAILSAFE` is read-only.
+- The MONITOR view is read-only by design, for the `constexpr` reason above.
+- MONITOR has no plotting. The numbers and bars are live; there is no history,
+  so a transient between two redraws is not kept. `PEAK` is the exception —
+  the firmware itself peak-holds it, which is what the impact trigger acts on.

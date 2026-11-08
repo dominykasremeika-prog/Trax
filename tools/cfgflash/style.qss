@@ -384,6 +384,45 @@ QPlainTextEdit#LogConsole {
 
 /* ---- Progress ---- */
 
+/* ---- Sliders ----
+ *
+ * Qt's default slider is a rounded blue capsule, which is the one widget in
+ * this window that ignored the palette entirely. Square groove, square amber
+ * handle, same 1px borders as everything else.
+ */
+
+QSlider::groove:horizontal {
+    background-color: #1A1C17;
+    border: 1px solid #3A3F33;
+    height: 6px;
+    margin: 0px;
+}
+
+QSlider::sub-page:horizontal {
+    background-color: #4A5A28;
+    border: 1px solid #3A3F33;
+    height: 6px;
+}
+
+QSlider::handle:horizontal {
+    background-color: #D4A017;
+    border: 1px solid #1A1C17;
+    width: 8px;
+    margin: -5px 0px;
+}
+
+QSlider::handle:horizontal:hover {
+    background-color: #E8B52A;
+}
+
+QSlider::handle:horizontal:disabled {
+    background-color: #6A6F5C;
+}
+
+QSlider:focus {
+    border: none;
+}
+
 QProgressBar {
     background-color: #1A1C17;
     border: 1px solid #3A3F33;

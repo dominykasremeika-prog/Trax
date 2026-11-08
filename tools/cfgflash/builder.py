@@ -125,6 +125,24 @@ def build_target(project_root: Path, env: str) -> BuildTarget:
     return BuildTarget(env=env, elf=out / "firmware.elf", bin=out / "firmware.bin")
 
 
+def upload_argv(pio_path: str, env: str) -> list[str]:
+    """`pio run -e <env> -t upload`.
+
+    PlatformIO picks the writer and its arguments from `upload_protocol` in
+    platformio.ini -- stlink for this project, which means the openocd bundled
+    with PlatformIO. That indirection is the point: the upload then happens
+    exactly as it does from the editor, rather than by a second command line
+    that has to be kept in step with the project's own.
+    """
+    if not pio_path:
+        return []
+    argv = normalise_argv(split_command(pio_path)) if " " in pio_path else [pio_path]
+    argv = argv + ["run", "-t", "upload"]
+    if env:
+        argv += ["-e", env]
+    return argv
+
+
 def split_command(command: str) -> list[str]:
     """Split a saved build command into argv, honouring quoted paths."""
     import shlex
@@ -148,9 +166,27 @@ _ERROR_MARKERS = re.compile(
 )
 _WARNING_MARKERS = re.compile(r"(^|\s)warning\b", re.IGNORECASE)
 
+# openocd, which is what a PlatformIO upload actually runs, brackets its
+# milestones in asterisks and says nothing a compiler would. Without these the
+# whole upload logs in one colour and "** Verified OK **" reads no differently
+# from a line of probe chatter.
+_OPENOCD_OK = re.compile(
+    r"\*\*\s*(Verified OK|Programming Finished|Resetting Target)\s*\*\*")
+_OPENOCD_BAD = re.compile(
+    r"\*\*\s*(Verify Failed|Programming Failed)\s*\*\*"
+    r"|open failed|unable to connect|no device found|target not halted",
+    re.IGNORECASE)
+
 
 def classify_line(line: str) -> str:
     """'error' | 'warning' | 'success' | '' for colouring the log."""
+    # openocd first: its failures are phrased in ways the generic markers
+    # below do not catch, and "** Verified OK **" must not be read as prose
+    # that merely happens to contain no error word.
+    if _OPENOCD_BAD.search(line):
+        return "error"
+    if _OPENOCD_OK.search(line):
+        return "success"
     if _ERROR_MARKERS.search(line):
         return "error"
     if _WARNING_MARKERS.search(line):

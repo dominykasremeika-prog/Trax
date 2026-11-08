@@ -38,17 +38,19 @@ if "--no-bootstrap" not in _ARGV:
 
 try:
     from PySide6.QtCore import (  # noqa: E402
-        QEvent, QMutex, QMutexLocker, QProcess, Qt, QThread, Signal,
+        QEvent, QMutex, QMutexLocker, QObject, QProcess, Qt, QThread,
+        Signal,
     )
     from PySide6.QtGui import QFont, QFontDatabase, QRegularExpressionValidator  # noqa: E402
     from PySide6.QtCore import QRegularExpression  # noqa: E402
     from PySide6.QtWidgets import (  # noqa: E402
+        QSlider,
         QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog,
         QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
         QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget,
         QListWidgetItem, QMessageBox, QPlainTextEdit, QProgressBar,
-        QPushButton, QSpinBox, QSplitter, QTableWidget, QTableWidgetItem,
-        QVBoxLayout, QWidget,
+        QPushButton, QSpinBox, QSplitter, QStackedWidget, QTableWidget,
+        QTableWidgetItem, QVBoxLayout, QWidget,
     )
 except ImportError as exc:  # pragma: no cover - only hit without PySide6
     sys.stderr.write(
@@ -62,6 +64,8 @@ import builder  # noqa: E402
 import config_parser as cp  # noqa: E402
 import programmer as prog  # noqa: E402
 import settings as cfg  # noqa: E402
+import visualizers as viz  # noqa: E402
+from monitor import MonitorPanel  # noqa: E402
 from i18n import LANGUAGES, tr, translator  # noqa: E402
 
 INT32_MIN, INT32_MAX = -2147483648, 2147483647
@@ -179,6 +183,9 @@ class ChannelEditor(QWidget):
         layout.setSpacing(4)
         self.combo = QComboBox()
         self.combo.addItems(options)
+        # Guarded for the same reason as every other editor; see _NoWheel.
+        self.combo.setFocusPolicy(Qt.StrongFocus)
+        self.combo.installEventFilter(_NO_WHEEL)
         self.reverse = QCheckBox("REV")
         self.reverse.setToolTip("Reverse this channel (leading minus)")
         layout.addWidget(self.combo, 1)
@@ -204,6 +211,128 @@ class ChannelEditor(QWidget):
             widget.setProperty("cfgState", state)
             widget.style().unpolish(widget)
             widget.style().polish(widget)
+
+
+class _NoWheel(QObject):
+    """Stops the mouse wheel editing a control it is merely passing over.
+
+    Every value editor in the table -- spin box, slider, combo box -- answers
+    the wheel by changing its value. The table they sit in scrolls with the
+    same wheel. So scrolling the settings list with the pointer anywhere over
+    a control silently edits whatever is under it, with no click and nothing
+    to notice: the row turns amber somewhere off screen and the next SAVE
+    writes it.
+
+    That is not hypothetical. NUM_OUTPUTS went from 3 to 2 this way, which
+    builds far enough to fail on OUTPUT_FAILSAFE's initialiser list and sent
+    a flash sequence to a compile error.
+
+    The rule is the usual one: a control responds to the wheel only once it
+    has been clicked into. Scrolling then reaches the table, which is what
+    the gesture was for.
+    """
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Wheel and not watched.hasFocus():
+            event.ignore()
+            return True
+        return False
+
+
+_NO_WHEEL = _NoWheel()
+
+
+def _no_wheel(widget: QWidget) -> QWidget:
+    """Apply the wheel guard, and stop the wheel giving focus by itself."""
+    widget.setFocusPolicy(Qt.StrongFocus)
+    widget.installEventFilter(_NO_WHEEL)
+    return widget
+
+
+class SpinSlider(QWidget):
+    """A spin box with a slider beside it.
+
+    The slider spans the parameter's advisory range (see _SOFT_RANGES in
+    config_parser) while the spin box keeps the full range the type allows.
+    That split is deliberate: dragging should cover the useful span at a
+    useful resolution, and typing should still accept anything legal. The
+    slider is an input, never a constraint -- a value outside its span moves
+    the handle to the end and is kept exactly as typed.
+    """
+
+    changed = Signal()
+
+    def __init__(self, spin, lo: float, hi: float, decimals: int = 0, parent=None):
+        super().__init__(parent)
+        self.spin = spin
+        self.decimals = decimals
+        self._scale = 10 ** decimals if decimals else 1
+        self._lo, self._hi = lo, hi
+        self._syncing = False
+
+        self.slider = QSlider(Qt.Horizontal)
+        self.slider.setRange(int(round(lo * self._scale)),
+                             int(round(hi * self._scale)))
+        # One pulse width, one percent, one sample: the smallest step anybody
+        # means when they drag one of these.
+        self.slider.setSingleStep(self._scale if decimals else 1)
+        self.slider.setPageStep(max(1, int((hi - lo) * self._scale / 20)))
+        self.slider.setMinimumWidth(90)
+        _no_wheel(self.slider)
+        _no_wheel(self.spin)
+
+        box = QHBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(6)
+        box.addWidget(self.spin, 0)
+        box.addWidget(self.slider, 1)
+
+        self.spin.valueChanged.connect(self._from_spin)
+        self.slider.valueChanged.connect(self._from_slider)
+        self._from_spin(self.spin.value())
+
+    def _from_spin(self, value):
+        if self._syncing:
+            return
+        self._syncing = True
+        self.slider.setValue(int(round(float(value) * self._scale)))
+        self._syncing = False
+        self.changed.emit()
+
+    def _from_slider(self, value):
+        if self._syncing:
+            return
+        self._syncing = True
+        scaled = value / self._scale
+        self.spin.setValue(scaled if self.decimals else int(scaled))
+        self._syncing = False
+        self.changed.emit()
+
+    def value(self):
+        return self.spin.value()
+
+    def setValue(self, value):  # noqa: N802  (matches the spin box API)
+        self.spin.setValue(value)
+
+    def set_state(self, state: str) -> None:
+        _apply_state(self.spin, state)
+
+
+def _slider_span(param: cp.Parameter) -> tuple[float, float] | None:
+    """The range a slider should cover, or None to show no slider.
+
+    Prefers the advisory range over the type's limits: a uint32_t spans four
+    billion, and a slider across that has no useful resolution at any pixel.
+    """
+    span = param.declared_range or param.soft_range
+    if span is None:
+        hard = param.hard_range
+        # Only a genuinely narrow type range is worth a slider.
+        if hard is None or (hard[1] - hard[0]) > 65535:
+            return None
+        span = hard
+    lo, hi = float(span[0]), float(span[1])
+    return (lo, hi) if hi > lo else None
 
 
 class Row:
@@ -244,7 +373,7 @@ def make_editor(param: cp.Parameter, on_change) -> Row:
                    lambda s: _apply_state(box, s))
 
     if kind == cp.KIND_ENUM:
-        combo = QComboBox()
+        combo = _no_wheel(QComboBox())
         combo.addItems(param.enum_options or [param.raw_value.strip()])
         idx = combo.findText(param.raw_value.strip())
         combo.setCurrentIndex(max(0, idx))
@@ -260,7 +389,7 @@ def make_editor(param: cp.Parameter, on_change) -> Row:
         return Row(param, editor, editor.value, editor.set_value, editor.set_state)
 
     if kind == cp.KIND_FLOAT:
-        spin = QDoubleSpinBox()
+        spin = _no_wheel(QDoubleSpinBox())
         spin.setDecimals(4)
         lo, hi = -1e9, 1e9
         rng = param.effective_range()
@@ -270,12 +399,20 @@ def make_editor(param: cp.Parameter, on_change) -> Row:
         spin.setSingleStep(0.1)
         value = param.python_value()
         spin.setValue(float(value) if value is not None else 0.0)
+        span = _slider_span(param)
+        if span is not None:
+            # Two decimals on the slider: enough for a 0.05g threshold or a
+            # 2.5% limit, and finer than anyone drags for.
+            combo = SpinSlider(spin, span[0], span[1], decimals=2)
+            combo.changed.connect(on_change)
+            return Row(param, combo, combo.value, combo.setValue,
+                       combo.set_state)
         spin.valueChanged.connect(on_change)
         return Row(param, spin, spin.value, spin.setValue,
                    lambda s: _apply_state(spin, s))
 
     if kind in (cp.KIND_INT, cp.KIND_EXPR):
-        spin = QSpinBox()
+        spin = _no_wheel(QSpinBox())
         lo, hi = INT32_MIN, INT32_MAX
         rng = param.effective_range()
         if rng:
@@ -290,6 +427,12 @@ def make_editor(param: cp.Parameter, on_change) -> Row:
             spin.setToolTip(
                 tr("warn.expr_rewrite", expr=param.raw_value.strip())
             )
+        span = _slider_span(param)
+        if span is not None:
+            combo = SpinSlider(spin, span[0], span[1], decimals=0)
+            combo.changed.connect(on_change)
+            return Row(param, combo, combo.value, combo.setValue,
+                       combo.set_state)
         spin.valueChanged.connect(on_change)
         return Row(param, spin, spin.value, spin.setValue,
                    lambda s: _apply_state(spin, s))
@@ -305,7 +448,7 @@ def make_editor(param: cp.Parameter, on_change) -> Row:
                    lambda s: _apply_state(edit, s))
 
     if kind == cp.KIND_SYMBOL:
-        combo = QComboBox()
+        combo = _no_wheel(QComboBox())
         combo.setEditable(True)
         options = param.enum_options or []
         if param.raw_value.strip() not in options:
@@ -470,6 +613,17 @@ class SettingsDialog(QDialog):
         idx = self.language_combo.findData(settings["language"])
         self.language_combo.setCurrentIndex(max(0, idx))
 
+        # Which tool writes the firmware. AUTO is the default and is what
+        # most people want: CubeProgrammer when it is installed, PlatformIO
+        # otherwise. The explicit entries exist so a machine with both can be
+        # pinned to one, and so a wrong choice reports itself.
+        self.backend_combo = QComboBox()
+        self.backend_combo.addItem(tr("dlg.settings.backend_auto"), "")
+        self.backend_combo.addItem(tr("dlg.settings.backend_cube"), cfg.BACKEND_CUBE)
+        self.backend_combo.addItem(tr("dlg.settings.backend_pio"), cfg.BACKEND_PIO)
+        self.backend_combo.setCurrentIndex(
+            max(0, self.backend_combo.findData(settings["flash_backend"] or "")))
+
         def browse_row(label_key, edit, caption):
             row = grid.rowCount()
             label = QLabel(tr(label_key))
@@ -495,6 +649,18 @@ class SettingsDialog(QDialog):
         label.setObjectName("FieldLabel")
         grid.addWidget(label, row, 0)
         grid.addWidget(self.poll_spin, row, 1)
+
+        row = grid.rowCount()
+        label = QLabel(tr("dlg.settings.backend"))
+        label.setObjectName("FieldLabel")
+        grid.addWidget(label, row, 0)
+        grid.addWidget(self.backend_combo, row, 1)
+
+        row = grid.rowCount()
+        hint = QLabel(tr("dlg.settings.backend_hint"))
+        hint.setObjectName("Subtitle")
+        hint.setWordWrap(True)
+        grid.addWidget(hint, row, 1, 1, 2)
 
         row = grid.rowCount()
         label = QLabel(tr("dlg.settings.language"))
@@ -525,6 +691,7 @@ class SettingsDialog(QDialog):
             "pio_path": self.pio_edit.text().strip(),
             "build_command": self.build_edit.text().strip(),
             "poll_interval_s": float(self.poll_spin.value()),
+            "flash_backend": self.backend_combo.currentData() or "",
             "language": self.language_combo.currentData(),
         }
 
@@ -597,13 +764,26 @@ class MainWindow(QWidget):
         outer.addWidget(self._build_header())
         outer.addWidget(self._build_status_panel())
 
-        splitter = QSplitter(Qt.Vertical)
-        splitter.addWidget(self._build_middle())
-        splitter.addWidget(self._build_log_panel())
-        splitter.setStretchFactor(0, 3)
-        splitter.setStretchFactor(1, 1)
-        splitter.setSizes([420, 190])
-        outer.addWidget(splitter, 1)
+        self.monitor = MonitorPanel(baud=self._console_baud())
+        self.monitor.log_message.connect(self.log)
+
+        self.views = QStackedWidget()
+        self.views.addWidget(self._build_middle())
+        self.views.addWidget(self.monitor)
+
+        self.main_split = QSplitter(Qt.Vertical)
+        self.main_split.addWidget(self.views)
+        self.main_split.addWidget(self._build_log_panel())
+        self.main_split.setStretchFactor(0, 3)
+        self.main_split.setStretchFactor(1, 1)
+        self.main_split.setSizes([420, 190])
+        # The two views want different amounts of room. CONFIG leans on the
+        # log for build and flash output; MONITOR carries its own console and
+        # a column of live panels, and wants the height instead. Each view's
+        # split is remembered separately so dragging one does not disturb the
+        # other.
+        self._split_sizes = {"config": [420, 190], "monitor": [640, 110]}
+        outer.addWidget(self.main_split, 1)
 
         outer.addWidget(self._build_actions())
 
@@ -613,6 +793,218 @@ class MainWindow(QWidget):
                 self.restoreGeometry(bytes.fromhex(geometry))
             except (ValueError, TypeError):
                 pass
+
+    def _build_visualizers(self) -> QWidget:
+        """The graphs that sit above the settings table.
+
+        One page per group that has something worth drawing, plus a page that
+        says so when the selected group has not. Shown above the table rather
+        than in a separate tab so that a value and its effect are on screen
+        together -- dragging a slider and watching the curve move is the whole
+        reason for drawing it.
+        """
+        self.visualizers = QStackedWidget()
+        # No maximum and a small minimum: it shares a splitter with the table
+        # below, so how much room it gets is the user's call. Fixing a height
+        # here is what left one row of settings visible on a small window.
+        self.visualizers.setMinimumHeight(0)
+        # Capped so that extra window height goes to the settings list rather
+        # than to a graph that is already legible. The splitter still lets it
+        # be dragged bigger.
+        self.visualizers.setMaximumHeight(260)
+
+        hint = QLabel(tr("viz.pick_group"))
+        hint.setObjectName("Subtitle")
+        hint.setAlignment(Qt.AlignCenter)
+        hint.setWordWrap(True)
+        self.visualizers.addWidget(hint)                      # page 0
+
+        throttle = QWidget()
+        throttle_box = QVBoxLayout(throttle)
+        throttle_box.setContentsMargins(0, 0, 0, 0)
+        throttle_box.setSpacing(2)
+        self.throttle_caption = QLabel("")
+        self.throttle_caption.setObjectName("FieldLabel")
+        self.throttle_graph = viz.ThrottleCurveGraph()
+        throttle_box.addWidget(self.throttle_caption)
+        throttle_box.addWidget(self.throttle_graph, 1)
+        self.visualizers.addWidget(throttle)                  # page 1
+
+        steering = QWidget()
+        steering_box = QVBoxLayout(steering)
+        steering_box.setContentsMargins(0, 0, 0, 0)
+        steering_box.setSpacing(2)
+        self.steering_caption = QLabel("")
+        self.steering_caption.setObjectName("FieldLabel")
+        self.steering_bar = viz.TravelBar()
+        self.steering_graph = viz.SteeringTravelGraph()
+        steering_box.addWidget(self.steering_caption)
+        steering_box.addWidget(self.steering_bar)
+        steering_box.addWidget(self.steering_graph, 1)
+        self.visualizers.addWidget(steering)                  # page 2
+        return self.visualizers
+
+    def _on_graph_toggled(self, shown: bool):
+        self.visualizers.setVisible(shown)
+        self.settings["show_graphs"] = bool(shown)
+
+    def _live_number(self, name: str, default: float) -> float:
+        """A setting's current value, preferring an unsaved edit in the table.
+
+        The graphs have to follow the editors rather than the file, or they
+        would only move on save -- which is exactly when it is too late to be
+        useful. Falls back to the parsed file for settings whose group is not
+        on screen.
+        """
+        for row in self.rows:
+            if row.param.name == name:
+                try:
+                    value = row.get()
+                except (TypeError, ValueError):
+                    value = None
+                if isinstance(value, (int, float)):
+                    return float(value)
+                break
+        if self.config is not None:
+            param = self.config.get(name)
+            if param is not None:
+                value = param.python_value()
+                if isinstance(value, (int, float)):
+                    return float(value)
+        return default
+
+    def _live_token(self, name: str, default: str) -> str:
+        """The same, for an enum setting, as the token written in config.h."""
+        for row in self.rows:
+            if row.param.name == name:
+                try:
+                    value = row.get()
+                except (TypeError, ValueError):
+                    value = None
+                if isinstance(value, str) and value:
+                    return value
+                break
+        if self.config is not None:
+            param = self.config.get(name)
+            if param is not None:
+                raw = param.raw_value.strip()
+                if raw:
+                    return raw
+        return default
+
+    def _update_visualizers(self):
+        """Redraw whichever graph the selected group calls for."""
+        if self.config is None:
+            return
+        current = self.group_list.currentItem()
+        group = (current.data(Qt.UserRole) or "") if current else ""
+
+        if "THROTTLE" in group:
+            settings = viz.ThrottleSettings(
+                neutral_us=int(self._live_number("THROTTLE_NEUTRAL_US", 1500)),
+                span_us=int(self._live_number("THROTTLE_RAMP_SPAN_US", 500)),
+                ramp_ms=int(self._live_number("THROTTLE_RAMP_MS", 1000)),
+                ramp_mode=self._live_token("THROTTLE_RAMP_MODE",
+                                           viz.RAMP_EXPONENTIAL),
+                brake_ramp_ms=int(self._live_number("THROTTLE_BRAKE_RAMP_MS", 1000)),
+                brake_ramp_mode=self._live_token("THROTTLE_BRAKE_RAMP_MODE",
+                                                 viz.RAMP_EXPONENTIAL),
+                ramp_start_pct=self._live_number("THROTTLE_RAMP_START_PCT", 0.0),
+                brake_ramp_start_pct=self._live_number(
+                    "THROTTLE_BRAKE_RAMP_START_PCT", 0.0),
+                brake_limit_pct=self._live_number("THROTTLE_BRAKE_LIMIT_PCT", 100.0),
+                reverse_dwell_ms=int(self._live_number(
+                    "THROTTLE_REVERSE_DWELL_MS", 0)),
+                calibration=self._live_token(
+                    "THROTTLE_MODE", "tmRunning") == "tmCalibration",
+            )
+            self.throttle_graph.set_settings(settings)
+            _, fwd = viz.throttle_trace(settings, forward=True)
+            _, brk = viz.throttle_trace(settings, forward=False)
+            _, rev = viz.reversal_trace(settings)
+            self.throttle_caption.setText(tr(
+                "viz.throttle_caption",
+                power="%d" % round(fwd), brake="%d" % round(brk),
+                reversal="%d" % round(rev)))
+            self.visualizers.setCurrentIndex(1)
+            return
+
+        if "STEERING" in group:
+            settings = viz.SteeringSettings(
+                centre_us=int(self._live_number("STEERING_CENTRE_US", 1500)),
+                limit_left_us=int(self._live_number("STEERING_LIMIT_LEFT_US", 1000)),
+                limit_right_us=int(self._live_number("STEERING_LIMIT_RIGHT_US", 2000)),
+                stick_centre_us=int(self._live_number("STEERING_STICK_CENTRE_US", 1500)),
+                full_lock_us=int(self._live_number("STEERING_FULL_LOCK_US", 500)),
+                inverted=self._live_token(
+                    "STEERING_DIRECTION", "sdNormal") == "sdInverted",
+            )
+            self.steering_bar.set_settings(settings)
+            self.steering_graph.set_settings(settings)
+            left = settings.centre_us - settings.limit_left_us
+            right = settings.limit_right_us - settings.centre_us
+            self.steering_caption.setText(tr(
+                "viz.steering_caption", left="%d" % left, right="%d" % right))
+            self.visualizers.setCurrentIndex(2)
+            return
+
+        self.visualizers.setCurrentIndex(0)
+
+    def _channel_assignments(self) -> dict[int, str]:
+        """Channel number -> tag, from the CH_* settings in config.h.
+
+        What the board reports wins where the two disagree; this fills in
+        before it has said anything, and covers a console attached after the
+        board booted. CH_NONE is 0 and means the feature is compiled out.
+        """
+        wanted = [("CH_THROTTLE", "THR"), ("CH_STEERING", "STR"),
+                  ("CH_KNIFE", "KNIFE"), ("CH_TRIGGER_ARM", "ARM"),
+                  ("CH_TRIGGER_FIRE", "FIRE")]
+        out: dict[int, str] = {}
+        if self.config is None:
+            return out
+        for name, tag in wanted:
+            param = self.config.get(name)
+            if param is None:
+                continue
+            value = param.python_value()
+            # CH_* settings read back as the CHn token, so resolve through
+            # the file's own constants rather than parsing the name.
+            if isinstance(value, str):
+                resolved = self.config.get(value.lstrip("-"))
+                value = resolved.python_value() if resolved else None
+            if isinstance(value, (int, float)) and 1 <= int(value) <= 16:
+                out[int(value)] = tag
+        return out
+
+    def _console_baud(self) -> int:
+        """CONSOLE_BAUD out of config.h, so the port opens at the right rate.
+
+        Read from the parsed file rather than hardcoded: it is a setting like
+        any other, and a board built with a different console speed would
+        otherwise connect and show nothing but mojibake.
+        """
+        default = 115200
+        if self.config is None:
+            return default
+        param = self.config.get("CONSOLE_BAUD")
+        if param is None:
+            return default
+        try:
+            return int(param.python_value())
+        except (TypeError, ValueError):
+            return default
+
+    def show_view(self, name: str) -> None:
+        """Switch between the settings table and the live monitor."""
+        index = 0 if name == "config" else 1
+        if self.views.currentIndex() != index:
+            previous = "config" if self.views.currentIndex() == 0 else "monitor"
+            self._split_sizes[previous] = self.main_split.sizes()
+        self.views.setCurrentIndex(index)
+        self.main_split.setSizes(self._split_sizes[name])
+        for key, (button, _) in self.view_buttons.items():
+            button.setChecked(key == name)
 
     def _build_header(self) -> QWidget:
         frame = QFrame()
@@ -628,6 +1020,19 @@ class MainWindow(QWidget):
         layout.addWidget(title)
         layout.addWidget(subtitle)
         layout.addStretch(1)
+
+        # CONFIG edits what the firmware will be built with; MONITOR reads
+        # back what the board on the other end of the console is doing. Two
+        # checkable buttons rather than a tab widget, so they sit in the
+        # header with the other controls and pick up the same button styling.
+        self.view_buttons = {}
+        for name, key in (("config", "view.config"), ("monitor", "view.monitor")):
+            button = QPushButton(tr(key))
+            button.setCheckable(True)
+            button.clicked.connect(lambda _=False, n=name: self.show_view(n))
+            layout.addWidget(button)
+            self.view_buttons[name] = (button, key)
+        self.view_buttons["config"][0].setChecked(True)
 
         env_label = QLabel(tr("label.environment"))
         env_label.setObjectName("FieldLabel")
@@ -723,7 +1128,12 @@ class MainWindow(QWidget):
         self.groups_label.setObjectName("SectionLabel")
         left_layout.addWidget(self.groups_label)
         self.group_list = QListWidget()
-        self.group_list.currentItemChanged.connect(lambda *_: self._refresh_table())
+        # Section names run to "ORIENTATION SENSOR AND FLIP RECOVERY", which
+        # was being cut off with no ellipsis and no way to read the rest.
+        self.group_list.setTextElideMode(Qt.ElideRight)
+        self.group_list.setMinimumWidth(190)
+        self.group_list.currentItemChanged.connect(
+            lambda *_: (self._refresh_table(), self._update_visualizers()))
         left_layout.addWidget(self.group_list, 1)
         splitter.addWidget(left)
 
@@ -743,6 +1153,11 @@ class MainWindow(QWidget):
         self.filter_edit = QLineEdit()
         self.filter_edit.setMaximumWidth(220)
         self.filter_edit.textChanged.connect(lambda *_: self._refresh_table())
+        self.graph_toggle = QPushButton(tr("btn.graph"))
+        self.graph_toggle.setCheckable(True)
+        self.graph_toggle.setChecked(True)
+        self.graph_toggle.toggled.connect(self._on_graph_toggled)
+        header.addWidget(self.graph_toggle)
         header.addWidget(self.filter_label)
         header.addWidget(self.filter_edit)
         right_layout.addLayout(header)
@@ -764,7 +1179,16 @@ class MainWindow(QWidget):
         header_view.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         header_view.setSectionResizeMode(4, QHeaderView.Stretch)
         self.table.setColumnWidth(1, 190)
-        right_layout.addWidget(self.table, 1)
+        config_split = QSplitter(Qt.Vertical)
+        config_split.setChildrenCollapsible(True)
+        config_split.addWidget(self._build_visualizers())
+        config_split.addWidget(self.table)
+        self.graph_toggle.setChecked(bool(self.settings["show_graphs"]))
+        self.visualizers.setVisible(bool(self.settings["show_graphs"]))
+        config_split.setStretchFactor(0, 0)
+        config_split.setStretchFactor(1, 1)
+        config_split.setSizes([190, 520])
+        right_layout.addWidget(config_split, 1)
         splitter.addWidget(right)
 
         splitter.setStretchFactor(0, 0)
@@ -895,12 +1319,26 @@ class MainWindow(QWidget):
         self._rebuild_groups()
         self._refresh_table()
         self._update_buttons()
+        self._update_visualizers()
+        self.monitor.set_default_baud(self._console_baud())
+        self.monitor.set_assignments(self._channel_assignments())
         self.log(tr("log.loaded", count=len(self.config.parameters),
                     groups=len(self.config.groups), path=path), "info")
         if initial:
             self.log(tr("log.ready"), "info")
-            if not self.settings["programmer_path"] and not self.settings["simulate"]:
-                self.log(tr("err.cli_missing"), "warning")
+            if not self.settings["simulate"]:
+                # Which tool is missing depends on which one will be used, so
+                # say what will actually happen rather than always naming
+                # CubeProgrammer. Without it the status panel stays blank --
+                # openocd cannot report the probe or the target -- but FLASH
+                # still works through PlatformIO, and that is worth saying
+                # instead of leaving the panel looking broken.
+                if self.flash_backend() == cfg.BACKEND_PIO:
+                    self.log(tr("log.backend_pio"), "info")
+                    if not self.settings["programmer_path"]:
+                        self.log(tr("log.no_status_panel"), "info")
+                elif not self.settings["programmer_path"]:
+                    self.log(tr("err.cli_missing"), "warning")
             if self.settings["simulate"]:
                 self.log(tr("log.simulate_on"), "warning")
 
@@ -912,6 +1350,9 @@ class MainWindow(QWidget):
         self.group_list.addItem(item)
         for group in self.config.groups:
             entry = QListWidgetItem(group)
+            # The longest section names run past the list's width; the
+            # tooltip is how the rest is read without dragging a scrollbar.
+            entry.setToolTip(group)
             entry.setData(Qt.UserRole, group)
             self.group_list.addItem(entry)
         self.group_list.setCurrentRow(0)
@@ -994,6 +1435,9 @@ class MainWindow(QWidget):
                 return
         self._paint_row(row, ok, message)
         self._update_buttons()
+        # Redraw the graph from the editors, not from the file: the point of
+        # it is to show the effect of an edit before it is saved.
+        self._update_visualizers()
 
     def _paint_row(self, row: Row, ok: bool, message: str = ""):
         if not ok:
@@ -1249,6 +1693,14 @@ class MainWindow(QWidget):
 
     def retranslate(self):
         self.settings_button.setText(tr("btn.settings"))
+        # Re-render the board state in the new language straight away; it is
+        # otherwise only rewritten when the next poll lands, which on a slow
+        # poll interval leaves one stale label behind on the panel.
+        self._set_state(self.status.state)
+        for button, key in self.view_buttons.values():
+            button.setText(tr(key))
+        self.graph_toggle.setText(tr("btn.graph"))
+        self.monitor.retranslate()
         self.status_title.setText(tr("status.title"))
         for key, label in self.status_labels.items():
             label.setText(tr("status.%s" % key))
@@ -1436,7 +1888,68 @@ class MainWindow(QWidget):
             return
         self.do_flash()
 
+    def flash_backend(self) -> str:
+        """Which writer the FLASH button will use. See settings.BACKEND_*."""
+        return cfg.resolve_flash_backend(
+            self.settings["flash_backend"], self.settings["programmer_path"])
+
     def do_flash(self):
+        if self.flash_backend() == cfg.BACKEND_PIO:
+            self._do_flash_platformio()
+            return
+        self._do_flash_cubeprogrammer()
+
+    def _do_flash_platformio(self):
+        """Upload through PlatformIO, the way the editor does.
+
+        Deliberately fewer pre-flash checks than the CubeProgrammer path: this
+        route cannot see the target, so there is no device ID to compare
+        against the project MCU and no flash size to check the binary against.
+        openocd makes its own checks and refuses a target it cannot talk to,
+        and PlatformIO rebuilds before uploading, so a missing artifact is not
+        a failure mode here either.
+        """
+        pio = self.settings["pio_path"] or cfg.find_pio()
+        if not pio:
+            self.log(tr("err.pio_missing"), "error")
+            self.sequence_active = False
+            return
+
+        if self.settings["simulate"]:
+            self.log(tr("log.simulate_on"), "warning")
+            self.log("SIMULATE: flash sequence not executed.", "warning")
+            self.sequence_active = False
+            return
+
+        env = self.settings["build_env"]
+        target = builder.build_target(cfg.project_root(), env)
+        info = {
+            "mcu": self.project_mcu or "--",
+            "serial": tr("flash.via_platformio"),
+            "file": str(target.artifact) if target.exists() else "--",
+            "size": "%d bytes" % target.size() if target.exists() else "--",
+            "timestamp": time.strftime(
+                "%Y-%m-%d %H:%M:%S", time.localtime(target.mtime()))
+            if target.exists() else "--",
+        }
+        # FULL ERASE is a CubeProgrammer option; openocd's program command
+        # erases only the sectors it writes. Say so rather than let a ticked
+        # box imply something that will not happen.
+        if self.full_erase_check.isChecked():
+            self.log(tr("warn.full_erase_ignored"), "warning")
+        if FlashConfirmDialog(info, False, self).exec() != QDialog.Accepted:
+            self.log(tr("log.sequence_abort"), "warning")
+            self.sequence_active = False
+            return
+
+        argv = builder.upload_argv(pio, env)
+        self._flash_output = ""
+        self._start_process(
+            argv, self._flash_finished,
+            tr("log.flash_start", file=tr("flash.via_platformio")),
+        )
+
+    def _do_flash_cubeprogrammer(self):
         exe = self.settings["programmer_path"]
         if not exe:
             self.log(tr("err.cli_missing"), "error")
@@ -1585,6 +2098,9 @@ class MainWindow(QWidget):
             self.process.waitForFinished(2000)
         self.poller.stop()
         self.poller.wait(3000)
+        # Closes the serial port. Left open, the handle survives the window on
+        # Windows and the next run cannot reopen the port.
+        self.monitor.shutdown()
         super().closeEvent(event)
 
 

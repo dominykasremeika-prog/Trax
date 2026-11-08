@@ -25,13 +25,47 @@ DEFAULTS = {
     "language": "en",
     "programmer_path": "",
     "pio_path": "",
+    # Which tool writes the firmware. "" means decide at run time: use
+    # STM32CubeProgrammer if its CLI can be found, otherwise PlatformIO. See
+    # BACKEND_* below and resolve_flash_backend().
+    "flash_backend": "",
     "build_env": "",
     "build_command": "",
     "probe_serial": "",
     "poll_interval_s": 2.0,
+    "show_graphs": True,
     "simulate": False,
     "window_geometry": "",
 }
+
+# The two ways this project can be written to silicon.
+#
+#   BACKEND_CUBE  STM32CubeProgrammer's CLI. Reports the probe, the target's
+#                 device ID and its flash size, which is what the board status
+#                 panel shows and what the MCU-match and size checks need. It
+#                 is a separate download from ST.
+#   BACKEND_PIO   `pio run -t upload`, which drives the openocd that ships
+#                 with PlatformIO using the upload_protocol already set in
+#                 platformio.ini. Nothing extra to install -- if the project
+#                 builds, this can flash it -- but openocd does not report the
+#                 target the way CubeProgrammer does, so the status panel
+#                 stays blank and the pre-flash checks are openocd's own.
+BACKEND_CUBE = "cubeprogrammer"
+BACKEND_PIO = "platformio"
+FLASH_BACKENDS = [BACKEND_CUBE, BACKEND_PIO]
+
+
+def resolve_flash_backend(saved: str, programmer_path: str) -> str:
+    """Which backend to actually use.
+
+    An explicit choice is honoured even when the tool behind it is missing, so
+    that a wrong setting reports itself rather than silently flashing by some
+    other route than the one that was asked for.
+    """
+    if saved in FLASH_BACKENDS:
+        return saved
+    return BACKEND_CUBE if programmer_path else BACKEND_PIO
+
 
 # STM32CubeProgrammer's own installers put the CLI in exactly these places.
 _WINDOWS_PROGRAMMER_DIRS = [

@@ -241,3 +241,71 @@ def test_simulate_poll_reaches_connected():
 def test_real_mode_without_executable_raises():
     with pytest.raises(prog.ProgrammerNotFound):
         prog.Programmer(exe="", simulate=False).list_probes()
+
+
+# --------------------------------------------------------------------------
+# Flash backend selection
+#
+# STM32CubeProgrammer is a separate download from ST. PlatformIO is already
+# present for anyone who can build the project, and uploads using the
+# upload_protocol in platformio.ini, so it is the fallback rather than a
+# dead FLASH button.
+# --------------------------------------------------------------------------
+
+import builder as _builder          # noqa: E402
+import settings as _settings        # noqa: E402
+
+
+def test_backend_defaults_to_cubeprogrammer_when_its_cli_is_present():
+    assert _settings.resolve_flash_backend("", r"C:\ST\bin\STM32_Programmer_CLI.exe") \
+        == _settings.BACKEND_CUBE
+
+
+def test_backend_falls_back_to_platformio_when_it_is_not():
+    assert _settings.resolve_flash_backend("", "") == _settings.BACKEND_PIO
+
+
+def test_an_explicit_choice_is_honoured_even_if_that_tool_is_missing():
+    """A wrong setting must report itself, not silently flash another way."""
+    assert _settings.resolve_flash_backend(_settings.BACKEND_CUBE, "") \
+        == _settings.BACKEND_CUBE
+    assert _settings.resolve_flash_backend(
+        _settings.BACKEND_PIO, r"C:\ST\bin\STM32_Programmer_CLI.exe") \
+        == _settings.BACKEND_PIO
+
+
+def test_an_unrecognised_saved_value_resolves_rather_than_breaking():
+    assert _settings.resolve_flash_backend("nonsense", "") == _settings.BACKEND_PIO
+
+
+def test_upload_argv_targets_the_selected_environment():
+    argv = _builder.upload_argv(r"C:\pio\pio.exe", "F103_serial")
+    assert argv == [r"C:\pio\pio.exe", "run", "-t", "upload", "-e", "F103_serial"]
+
+
+def test_upload_argv_omits_the_environment_when_none_is_chosen():
+    assert _builder.upload_argv("pio", "") == ["pio", "run", "-t", "upload"]
+
+
+def test_upload_argv_is_empty_without_a_pio_executable():
+    """Empty argv rather than a command that would run the wrong thing."""
+    assert _builder.upload_argv("", "F103_serial") == []
+
+
+def test_upload_argv_splits_a_python_module_invocation():
+    """settings.python_fallback_pio() yields `"<python>" -m platformio`."""
+    argv = _builder.upload_argv(r'"C:\Py\python.exe" -m platformio', "CC3D")
+    assert argv == [r"C:\Py\python.exe", "-m", "platformio",
+                    "run", "-t", "upload", "-e", "CC3D"]
+
+
+def test_openocd_milestones_are_coloured():
+    """A PlatformIO upload runs openocd, which a compiler-shaped classifier
+    reads as unremarkable prose."""
+    assert _builder.classify_line("** Verified OK **") == "success"
+    assert _builder.classify_line("** Programming Finished **") == "success"
+    assert _builder.classify_line("** Resetting Target **") == "success"
+    assert _builder.classify_line("** Verify Failed **") == "error"
+    assert _builder.classify_line("Error: open failed") == "error"
+    assert _builder.classify_line("Error: unable to connect to the target") == "error"
+    assert _builder.classify_line("Info : clock speed 1000 kHz") == ""

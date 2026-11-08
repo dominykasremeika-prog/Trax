@@ -175,19 +175,57 @@ def test_real_config_finds_expected_parameters(tmp_path):
     cfgfile = cp.ConfigFile.load(REAL_CONFIG)
     names = {p.name for p in cfgfile.parameters}
 
+    # One per section, so a section that stops being parsed is caught rather
+    # than silently dropping its settings out of the window. IMU_ADDR_MPU6050
+    # was MPU6050_ADDR before the firmware gained a second supported sensor;
+    # CONSOLE_IMU_VALUES, IMPACT_ENABLED and CFG_PADS_ENABLED came with the
+    # impact trigger and the selector pads.
     for expected in ("RECEIVER_PROTOCOL", "STEERING_CENTRE_US", "THROTTLE_RAMP_MS",
-                     "AUX_SERVO_FUNCTION", "MPU6050_ADDR", "ALARM_BOOT_DELAY_MS",
-                     "CH_THROTTLE", "KNIFE_CUT_POS", "TELEMETRY_SLOT_LEN"):
+                     "AUX_SERVO_FUNCTION", "IMU_ADDR_MPU6050", "ALARM_BOOT_DELAY_MS",
+                     "CH_THROTTLE", "KNIFE_CUT_POS", "TELEMETRY_SLOT_LEN",
+                     "CONSOLE_CHANNEL_VALUES", "CONSOLE_IMU_VALUES",
+                     "IMPACT_ENABLED", "IMPACT_THRESHOLD_G", "CFG_PADS_ENABLED"):
         assert expected in names, expected
 
     assert len(cfgfile.parameters) >= 100
     assert len(cfgfile.groups) >= 10
 
-    # The 8 enum types in the file must all have been picked up, since the
-    # comboboxes come from them.
+    # Every enum type in the file must have been picked up, since the
+    # comboboxes come from them. eConsoleChannels and eConsoleImuValues are
+    # the console output selectors; eImuType selects the orientation sensor.
     assert "eAuxServoFunction" in cfgfile.enums
     assert cfgfile.enums["eAuxServoFunction"] == ["asfKnife", "asfFlip", "asfNone"]
     assert cfgfile.enums["eReceiverProtocol"] == ["rpCrsf", "rpSbus", "rpElrs"]
+    assert cfgfile.enums["eConsoleChannels"] == ["ccNone", "ccMapped", "ccAll"]
+    assert cfgfile.enums["eConsoleImuValues"] == [
+        "ivAngles", "ivAccel", "ivGyro", "ivAccelGyro", "ivAll"]
+    assert cfgfile.enums["eImuType"] == ["imuMpu6050", "imuLsm6dsl"]
+
+
+@pytest.mark.skipif(not REAL_CONFIG.exists(), reason="firmware config.h not present")
+def test_real_config_titled_dividers_become_subgroups(tmp_path):
+    """"// --- Impact firing ---" names its settings; it is not their text.
+
+    Before this, a titled rule did not end the comment block -- only a rule
+    of bare dashes did -- so the heading was pulled into the description of
+    the first setting under it, and the prose above the rule described the
+    wrong setting entirely.
+    """
+    cfgfile = cp.ConfigFile.load(REAL_CONFIG)
+
+    impact = cfgfile.get("IMPACT_ENABLED")
+    assert impact.subgroup == "Impact firing"
+    assert "---" not in impact.description
+    assert not impact.description.startswith("Impact firing")
+
+    arm = cfgfile.get("ARM_TIMER")
+    assert arm.subgroup == "Boot lockout"
+
+    # A setting that sits under no rule has no subgroup, and keeps its own
+    # opening sentence rather than borrowing the previous setting's.
+    imu_values = cfgfile.get("CONSOLE_IMU_VALUES")
+    assert imu_values.subgroup == ""
+    assert imu_values.description.startswith("What the sensor readout consists of")
 
 
 @pytest.mark.skipif(not REAL_CONFIG.exists(), reason="firmware config.h not present")

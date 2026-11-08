@@ -84,10 +84,24 @@ _UNIT_SUFFIXES = [
 # Advisory limits only. A `_US` suffix means a servo pulse width on one line and
 # a travel *span* on the next, so these warn and never block. See
 # Parameter.validate.
+# Advisory ranges derived from the naming convention, used for the slider
+# beside each numeric editor and to warn on an implausible value. They do NOT
+# block a save -- only a declared @range or the declared type's own limits do
+# that -- so a value outside one is still accepted.
+#
+# Each entry has to be true of EVERY parameter carrying that suffix, which is
+# why there is no _MS: those run from 1ms to half an hour in this file, and one
+# slider cannot usefully span that. Checked against the real config.h:
+#   _US       19 parameters, 500..2400     -- all servo pulse widths or spans
+#   _G         4 parameters, 0.25..3.0     -- the accelerometer is set to +/-4g
+#   _SAMPLES   2 parameters, 5..40         -- saturating uint8 counters
 _SOFT_RANGES = [
     ("_PCT", 0.0, 100.0),
     ("_DEG", -360.0, 360.0),
     ("_HZ", 1.0, 10000.0),
+    ("_US", 0.0, 2500.0),
+    ("_G", 0.0, 4.0),
+    ("_SAMPLES", 1.0, 255.0),
 ]
 
 
@@ -107,6 +121,7 @@ class Parameter:
     line_no: int                   # 1-based, for display and diffing
     decl_type: str = ""            # "uint32_t", "eAuxServoFunction", ""
     group: str = "UNGROUPED"
+    subgroup: str = ""             # from a "// --- Title ---" divider above it
     description: str = ""
     unit: str = ""
     enum_options: list[str] = field(default_factory=list)
@@ -333,22 +348,53 @@ def _group_for_line(sections: list[tuple[int, str]], line_idx: int) -> str:
     return group
 
 
-def _leading_comment_block(lines: list[str], line_idx: int) -> list[str]:
-    """The contiguous `//` comment lines immediately above line_idx."""
+# config.h divides its big sections with a titled rule:
+#
+#     // --- Impact firing ------------------------------------------------
+#     // --- Boot lockout -------------------------------------------------
+#
+# which names a handful of related settings inside one numbered section. The
+# leading and trailing runs of dashes are what make it a rule rather than
+# prose, so both are required -- a sentence that merely contains a dash, or
+# the "--" this file uses mid-sentence, is left alone.
+_RE_DIVIDER_TITLE = re.compile(r"^-{2,}\s+(.+?)\s+-{2,}$")
+
+
+def _divider_title(body: str) -> str:
+    """The title out of a `--- Title ---` rule line, or "" if it isn't one."""
+    m = _RE_DIVIDER_TITLE.match(body)
+    return m.group(1).strip() if m else ""
+
+
+def _leading_comment_block(lines: list[str], line_idx: int) -> tuple[list[str], str]:
+    """The contiguous `//` comment lines immediately above line_idx.
+
+    Returns (paragraph, subgroup). A rule line ends the block, because the
+    prose above a rule describes the section and not the setting under it --
+    and when that rule carries a title, the title is the setting's subgroup.
+
+    Getting this wrong is not cosmetic: the block above a declaration IS its
+    documentation, so a rule that failed to end the block would caption every
+    setting with the heading of the group it happens to sit under.
+    """
     out: list[str] = []
+    subgroup = ""
     i = line_idx - 1
     while i >= 0:
         stripped = lines[i].strip()
-        if stripped.startswith("//"):
-            body = stripped.lstrip("/").strip()
-            if set(body) <= {"=", "-"} and body:
-                break            # a rule line ends the block
-            out.append(body)
-            i -= 1
-        else:
+        if not stripped.startswith("//"):
             break
+        body = stripped.lstrip("/").strip()
+        if set(body) <= {"=", "-"} and body:
+            break                       # a bare rule line ends the block
+        title = _divider_title(body)
+        if title:
+            subgroup = title            # a titled rule ends it and names it
+            break
+        out.append(body)
+        i -= 1
     out.reverse()
-    return out
+    return out, subgroup
 
 
 def _first_sentence(paragraph: list[str]) -> str:
@@ -839,12 +885,15 @@ class ConfigFile:
         param.group = meta.get("group", _group_for_line(sections, li)).upper()
         param.unit = meta.get("unit", derive_unit(param.name))
 
+        paragraph, subgroup = _leading_comment_block(lines, li)
+        param.subgroup = meta.get("subgroup", subgroup)
+
         if meta.get("desc"):
             param.description = meta["desc"]
         elif comment and "@" not in comment:
             param.description = comment
         else:
-            param.description = _first_sentence(_leading_comment_block(lines, li))
+            param.description = _first_sentence(paragraph)
 
         if meta.get("type") == "bool":
             param.kind = KIND_BOOL
