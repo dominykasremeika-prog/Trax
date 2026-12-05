@@ -27,7 +27,7 @@
 //   4.  Throttle
 //   5.  Outputs, failsafe and LED   <- AUX_SERVO_FUNCTION: knife or flip
 //   6.  Knife
-//   7.  Armed trigger           <- ARM_TIMER: dead for 5 min after boot
+//   7.  Armed trigger           <- ARM_TIMER: dead for 1 min after boot
 //   8.  Unattended alarm        <- ALARM_ENABLED: off unless switched on
 //   9.  Orientation sensor and flip recovery
 //   10. Battery telemetry
@@ -961,9 +961,16 @@ constexpr uint32_t IMPACT_SAMPLE_INTERVAL_MS = 10;
 // The clock starts inside triggerSetup(), which main.cpp calls as its first
 // statement, so it starts as close to power-up as firmware can get.
 //
-// 0 removes the delay entirely. Note the name has no _MS suffix, unlike the
-// other durations in this file; the value is still milliseconds.
-constexpr uint32_t ARM_TIMER = 0UL * 60UL * 1000UL; // 5 minutes
+// MILLISECONDS, like every other duration here, despite the name carrying no
+// _MS suffix to say so. This is the one number in this file where that is easy
+// to get wrong in the dangerous direction: ARM_TIMER = 1 reads as a minute and
+// means a millisecond, and an output that goes live a millisecond after
+// power-up has no boot lockout at all while still looking like it has one.
+// Write it out as a product, as below, so the units are on the page; the build
+// refuses anything between 1 and 999 for the same reason.
+//
+// 0 -- exactly 0 -- removes the delay entirely.
+constexpr uint32_t ARM_TIMER = 1UL * 60UL * 1000UL; // @unit ms -- 1 minute
 
 // How long to watch the two switches at the moment ARM_TIMER runs out.
 //

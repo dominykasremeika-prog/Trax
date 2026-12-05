@@ -16,6 +16,18 @@ static_assert(!ALARM_ENABLED || ALARM_WARNING_MS < ALARM_SIGNAL_LOST_MS,
     "ALARM_SIGNAL_LOST_MS -- it is the last stretch of that countdown, not an "
     "extra delay before it. Set it to 0 to fire with no warning at all.");
 
+// The boot lockout, in milliseconds, under a name that does not say so. A
+// value of 1 is a millisecond, not a minute, and the output is then live from
+// power-up while the config still reads as though it were not. Anything under
+// a second is far likelier to be that mistake than a deliberate setting, so
+// the build asks for it to be spelled out -- and 0, which really does mean no
+// lockout, stays available.
+static_assert(ARM_TIMER == 0 || ARM_TIMER >= 1000,
+    "ARM_TIMER (config.h section 7) is in MILLISECONDS -- 1 is one "
+    "millisecond, not one minute, and would leave the output live from "
+    "power-up. Write a minute as 1UL * 60UL * 1000UL, or set exactly 0 to "
+    "remove the boot lockout deliberately.");
+
 // A car sitting still reads 1g, so a threshold at or below that is not an
 // impact detector, it is an output that fires the moment the trigger arms.
 // The upper bound -- what the sensor can measure at all -- is checked beside
