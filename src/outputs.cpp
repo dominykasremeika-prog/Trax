@@ -79,6 +79,12 @@ static struct
     int32_t rampToMilliUs;
     uint32_t rampStartMs;
     uint32_t rampDurationMs;      // 0 when no ramp is in progress
+    // Which way the car was last actually driven, and since when the output
+    // has been sitting at neutral. Together these decide whether a reverse
+    // request has had the settled neutral an ESC needs before it will accept
+    // one -- see the note above the hold in throttleUpdate().
+    int8_t lastDriveSign;         // +1 forward, -1 reverse, 0 not yet driven
+    uint32_t neutralSinceMs;      // 0 when the output is not at neutral
     uint32_t neutralDwellUntilMs; // 0 when not holding neutral for a reversal
     // Whether the "commands have stopped" line has already been printed for
     // this episode, so a dropout logs once rather than every loop pass.
@@ -409,16 +415,39 @@ void throttleUpdate()
         s_Throttle.staleReported = false;
     }
 
-    // Sitting out the post-reversal neutral hold. Treating neutral as the
-    // target rather than returning early keeps everything below working on
-    // one consistent notion of where the throttle is being asked to go.
+    // Sitting out the neutral hold before a direction change. Treating
+    // neutral as the target rather than returning early keeps everything
+    // below working on one consistent notion of where the throttle is being
+    // asked to go.
+    //
+    // WHAT THIS FIXES: reverse ignoring the first request. A car ESC will
+    // not go backwards until it has seen a settled neutral, and this used to
+    // arm only when the stick was thrown from forward straight to reverse in
+    // one movement -- because that is the only case the ramp legs below call
+    // a "crossing". Drive the ordinary way, forward then neutral then
+    // reverse, and both halves look like same-side moves: braking to
+    // neutral, then accelerating away from it. No hold was ever applied, the
+    // ESC saw a neutral too brief to count, and it refused. Going back to
+    // neutral and asking again gave it the pause it wanted, which is exactly
+    // why it worked on the second try.
+    //
+    // So the hold is now decided by what the ESC actually cares about -- how
+    // long the output has really been at neutral, and which way the car was
+    // last driven -- instead of by which ramp leg happened to run. It
+    // releases on its own once the time is up, so reverse engages a fraction
+    // of a second later rather than needing a second attempt.
     int32_t holdTargetMilli = commandStale ? neutralMilli : targetMilli;
-    if (s_Throttle.neutralDwellUntilMs != 0)
+
+    const int32_t wantOffset = holdTargetMilli - neutralMilli;
+    const int8_t wantSign = (wantOffset > 0) ? 1 : (wantOffset < 0) ? -1 : 0;
+    if (THROTTLE_REVERSE_DWELL_MS != 0 && wantSign != 0
+        && s_Throttle.lastDriveSign != 0
+        && wantSign != s_Throttle.lastDriveSign)
     {
-        if ((int32_t)(now - s_Throttle.neutralDwellUntilMs) < 0)
+        const bool settled = s_Throttle.neutralSinceMs != 0
+            && (now - s_Throttle.neutralSinceMs) >= THROTTLE_REVERSE_DWELL_MS;
+        if (!settled)
             holdTargetMilli = neutralMilli;
-        else
-            s_Throttle.neutralDwellUntilMs = 0;
     }
 
     const int32_t curOffset = currentMilli - neutralMilli;
@@ -510,15 +539,11 @@ void throttleUpdate()
             currentMilli = legTargetMilli;
             s_Throttle.rampDurationMs = 0;
 
-            // Landed on neutral partway through a direction change. Hold it
-            // there long enough for the ESC to register a settled neutral and
-            // release its reverse lockout, before the far side is driven.
-            if (legIsCrossing && THROTTLE_REVERSE_DWELL_MS != 0)
-            {
-                s_Throttle.neutralDwellUntilMs = now + THROTTLE_REVERSE_DWELL_MS;
-                if (s_Throttle.neutralDwellUntilMs == 0)
-                    s_Throttle.neutralDwellUntilMs = 1; // 0 is the "not dwelling" marker
-            }
+            // Nothing to arm here any more. Landing on neutral starts the
+            // clock below, and the hold above reads that clock -- which is
+            // the same rule whether neutral was reached by a crossing leg or
+            // by the driver simply letting go first.
+            (void)legIsCrossing;
         }
         else
         {
@@ -532,6 +557,20 @@ void throttleUpdate()
     }
 
     s_Throttle.currentMilliUs = currentMilli;
+
+    // The two facts the hold above is decided from. Neutral has to be
+    // genuinely reached, not merely aimed at, or the ESC's pause would be
+    // credited before the car had actually stopped driving.
+    if (currentMilli == neutralMilli)
+    {
+        if (s_Throttle.neutralSinceMs == 0)
+            s_Throttle.neutralSinceMs = (now != 0) ? now : 1;
+    }
+    else
+    {
+        s_Throttle.neutralSinceMs = 0;
+        s_Throttle.lastDriveSign = (currentMilli > neutralMilli) ? 1 : -1;
+    }
 
     // Only touch the PWM peripheral when the whole-microsecond output
     // actually changes -- the ramp moves in fractions of a microsecond and

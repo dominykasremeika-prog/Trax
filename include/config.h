@@ -609,7 +609,24 @@ constexpr float THROTTLE_BRAKE_LIMIT_PCT = 100.0f;
 //
 // If the ESC has a "reverse type" setting, switching it from double-tap to
 // direct/instant reverse fixes this at source and this can go back to 0.
-constexpr uint32_t THROTTLE_REVERSE_DWELL_MS = 50;
+// How long the output must sit at neutral before the opposite direction is
+// allowed. 0 removes the hold.
+//
+// A car ESC will not reverse until it has seen a settled neutral; that is
+// its own protection against a direction change at speed, and it is why
+// reverse can appear to need asking for twice. The firmware now applies the
+// pause itself, so the first request works -- it just takes this long to
+// take effect.
+//
+// It applies however neutral was reached: thrown straight from forward to
+// reverse, or driven the ordinary way with a pause in between. Only time
+// genuinely spent at neutral counts.
+//
+// Too short and the ESC still refuses the first request, which is the fault
+// this exists to prevent; most want somewhere between 100 and 500ms. Too
+// long and reverse feels unresponsive. Raise it until reverse engages first
+// time, every time.
+constexpr uint32_t THROTTLE_REVERSE_DWELL_MS = 250;
 
 
 // =====================================================================
