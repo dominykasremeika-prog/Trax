@@ -16,17 +16,14 @@ static_assert(!ALARM_ENABLED || ALARM_WARNING_MS < ALARM_SIGNAL_LOST_MS,
     "ALARM_SIGNAL_LOST_MS -- it is the last stretch of that countdown, not an "
     "extra delay before it. Set it to 0 to fire with no warning at all.");
 
-// The boot lockout, in milliseconds, under a name that does not say so. A
-// value of 1 is a millisecond, not a minute, and the output is then live from
-// power-up while the config still reads as though it were not. Anything under
-// a second is far likelier to be that mistake than a deliberate setting, so
-// the build asks for it to be spelled out -- and 0, which really does mean no
-// lockout, stays available.
-static_assert(ARM_TIMER == 0 || ARM_TIMER >= 1000,
-    "ARM_TIMER (config.h section 7) is in MILLISECONDS -- 1 is one "
-    "millisecond, not one minute, and would leave the output live from "
-    "power-up. Write a minute as 1UL * 60UL * 1000UL, or set exactly 0 to "
-    "remove the boot lockout deliberately.");
+// The boot lockout is set in minutes, so the mistake worth catching is the
+// opposite of the old one: a millisecond figure typed into a minutes field.
+// 60000 would be six weeks of lockout and would look, from the config, like a
+// perfectly ordinary number. Two hours is already far more than this is for.
+static_assert(ARM_TIMER_MINUTES <= 120,
+    "ARM_TIMER_MINUTES (config.h section 7) is in MINUTES, not milliseconds "
+    "-- anything over 120 is likelier a millisecond figure in the wrong field "
+    "than a deliberate setting. Set 0 to remove the boot lockout.");
 
 // A car sitting still reads 1g, so a threshold at or below that is not an
 // impact detector, it is an output that fires the moment the trigger arms.
@@ -282,13 +279,13 @@ static void triggerSetPin(bool high)
 // function allowed to raise the pin, rather than anywhere a request is formed.
 // Nothing that wants PB5 HIGH can be written so as to miss them.
 //
-//   ARM_TIMER          nothing fires for the first stretch after power-up,
+//   ARM_TIMER_MINUTES  nothing fires for the first stretch after power-up,
 //                      whoever is asking. Section 7 of config.h has the
 //                      reasoning; 0 removes it.
 //
 //   switchLockout      arm OR fire was found already ON at one of the two
 //                      moments that matter -- the first frame the firmware
-//                      ever sees, and the moment ARM_TIMER expires and the
+//                      ever sees, and the moment the boot lockout expires and
 //                      output becomes live. Either way part of the firing
 //                      sequence was standing before anyone touched anything,
 //                      which is not a firing command: it is a transmitter put
@@ -304,7 +301,7 @@ static bool triggerOutputPermitted(uint32_t now)
     if (g_Trigger.switchLockout)
         return false;
 
-    if (ARM_TIMER != 0 && now - g_Trigger.bootMs < ARM_TIMER)
+    if (ARM_TIMER_MS != 0 && now - g_Trigger.bootMs < ARM_TIMER_MS)
         return false;
 
     return true;
@@ -316,7 +313,7 @@ static void triggerDrivePin(uint32_t now, bool want)
 {
     // Barred outright. Downgraded to "not wanted" rather than returned on, so
     // it takes the release path below and leaves the pulse timer reset and
-    // ready -- an ARM_TIMER that expires mid-request then gives the first
+    // ready -- a boot lockout that expires mid-request then gives the first
     // firing its full length rather than the tail of one it never had.
     if (!triggerOutputPermitted(now))
         want = false;
@@ -408,7 +405,7 @@ const char *triggerGetState()
     // Reported ahead of the arm state because it outranks it: the switches
     // can be worked all the way through to armed-and-firing in here and the
     // pin will not move, so ARMED would be describing the wrong thing.
-    if (ARM_TIMER != 0 && millis() - g_Trigger.bootMs < ARM_TIMER)
+    if (ARM_TIMER_MS != 0 && millis() - g_Trigger.bootMs < ARM_TIMER_MS)
         return "BOOTWAIT";
     switch (g_Trigger.armState)
     {
@@ -426,8 +423,8 @@ unsigned int triggerGetFireChannel() { return CH_TRIGGER_FIRE; }
 // That second form is the point. Every interlock on this path holds the pin
 // silently, so without it a wall that did nothing is indistinguishable from
 // a sensor that never saw the wall -- and the two are fixed in completely
-// different places. BOOTWAIT is ARM_TIMER, DISARMED and SAFESTART are the arm
-// switch, NOLINK is the receiver, LOCKOUT is a switch that was up at boot.
+// different places. BOOTWAIT is the boot lockout, DISARMED and SAFESTART are
+// the arm switch, NOLINK is the receiver, LOCKOUT is a switch up at boot.
 //
 // Called after triggerDrivePin() so "firing" describes the pin, not the
 // intent. A crash is several samples over threshold in a row, so a burst is
@@ -511,9 +508,9 @@ void triggerUpdate()
                 "out for this session, power cycle to clear");
     }
 
-    // The second look, ARM_TIMER_CHECK_MS wide, starting the moment ARM_TIMER
-    // expires -- which is the moment the output stops being unconditionally
-    // dead and becomes something the switches can drive.
+    // The second look, ARM_TIMER_CHECK_MS wide, starting the moment the boot
+    // lockout expires -- which is the moment the output stops being
+    // unconditionally dead and becomes something the switches can drive.
     //
     // The boot check above cannot cover this. It samples the first frame after
     // power-up and is then finished, so a switch flicked up part way through
@@ -533,9 +530,11 @@ void triggerUpdate()
     if (ARM_TIMER_CHECK_MS != 0 && !g_Trigger.switchLockout && aSwitchIsUp)
     {
         const uint32_t sinceBoot = now - g_Trigger.bootMs;
-        if (sinceBoot >= ARM_TIMER && sinceBoot - ARM_TIMER < ARM_TIMER_CHECK_MS)
-            triggerLockOut("Trigger: arm or fire ON when ARM_TIMER expired - "
-                "output locked out for this session, power cycle to clear");
+        if (sinceBoot >= ARM_TIMER_MS
+            && sinceBoot - ARM_TIMER_MS < ARM_TIMER_CHECK_MS)
+            triggerLockOut("Trigger: arm or fire ON when the boot lockout "
+                "expired - output locked out for this session, power cycle "
+                "to clear");
     }
 
     // Runs before the link check below, because the alarm's whole job starts
@@ -604,8 +603,8 @@ void triggerUpdate()
     // there -- safe-start, the arm confirm, a live link -- is required of it
     // by construction rather than by a second copy of the checks; and it is
     // routed through triggerDrivePin() below like every other request, so
-    // ARM_TIMER and the lockout stand in front of it too. See IMPACT_ENABLED
-    // in config.h section 7.
+    // the boot lockout and the switch lockout stand in front of it too. See
+    // IMPACT_ENABLED in config.h section 7.
     //
     // Latched rather than momentary because the hit itself is over in a
     // sample or two, and held until the arm switch goes off: that is the
@@ -632,8 +631,8 @@ void triggerUpdate()
     // own.
     //
     // Every term still has to get past triggerOutputPermitted() inside
-    // triggerDrivePin() -- ARM_TIMER and the boot lockout are not part of
-    // this expression precisely so that they cannot be left out of it.
+    // triggerDrivePin() -- the boot lockout and the switch lockout are not
+    // part of this expression precisely so they cannot be left out of it.
     triggerDrivePin(now, (g_Trigger.armState == tasArmed && (fireConfirmed || impactFire))
                          || alarmActive);
     if (impactHit)

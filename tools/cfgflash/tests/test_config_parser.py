@@ -221,8 +221,11 @@ def test_real_config_titled_dividers_become_subgroups(tmp_path):
     assert "---" not in impact.description
     assert not impact.description.startswith("Impact firing")
 
-    arm = cfgfile.get("ARM_TIMER")
+    arm = cfgfile.get("ARM_TIMER_MINUTES")
     assert arm.subgroup == "Boot lockout"
+    # The unit comes from the name, which is the whole point of that name:
+    # this setting used to be milliseconds with nothing saying so.
+    assert arm.unit == "min"
 
     # A setting that sits under no rule has no subgroup, and keeps its own
     # opening sentence rather than borrowing the previous setting's.
@@ -557,6 +560,41 @@ def test_save_updates_baseline_so_second_edit_works(tmp_path):
     cfgfile.set_value("MOTOR_PWM_FREQ", 30000)
     cfgfile.save(backup_dir=tmp_path / "b")
     assert "MOTOR_PWM_FREQ = 30000;" in path.read_text(encoding="utf-8")
+
+
+def test_value_built_from_another_setting_resolves_read_only(tmp_path):
+    """A derived constant shows its number and names where it came from.
+
+    Editing one would only break the derivation, so the point is that it is
+    offered read-only rather than either hidden or presented as a setting.
+    """
+    src = SAMPLE + """
+constexpr uint32_t DWELL_MINUTES = 3;
+constexpr uint32_t DWELL_MS = DWELL_MINUTES * 60UL * 1000UL;
+"""
+    cfgfile = cp.ConfigFile.load(write(tmp_path, src))
+
+    minutes = cfgfile.get("DWELL_MINUTES")
+    assert minutes.editable
+    assert minutes.unit == "min"
+
+    derived = cfgfile.get("DWELL_MS")
+    assert derived.resolved == "180000"
+    assert not derived.editable
+    assert derived.readonly_reason == "derived from DWELL_MINUTES"
+
+
+def test_value_referring_to_an_unknown_name_stays_unresolved(tmp_path):
+    """Only names the file actually defines are substituted."""
+    src = SAMPLE + """
+constexpr uint32_t ODD = SOMETHING_ELSE * 2;
+"""
+    cfgfile = cp.ConfigFile.load(write(tmp_path, src))
+
+    odd = cfgfile.get("ODD")
+    assert odd.resolved == ""
+    assert not odd.editable
+    assert odd.readonly_reason == "unrecognised value form"
 
 
 def test_external_change_is_detected(tmp_path):

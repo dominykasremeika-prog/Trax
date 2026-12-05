@@ -71,6 +71,10 @@ _TYPE_RANGES = {
 # Units inferred from the name suffix. config.h is rigorously consistent about
 # these, which is what makes the inference safe.
 _UNIT_SUFFIXES = [
+    # Before _MS, and the only reason the order matters: a name ending
+    # _MINUTES does not end _MS, but the longer suffix is the more specific
+    # claim and belongs first regardless.
+    ("_MINUTES", "min"),
     ("_MS", "ms"),
     ("_US", "us"),
     ("_DEG", "deg"),
@@ -251,6 +255,13 @@ _RE_INT_LIT = re.compile(r"^[+-]?\d+(?:[uUlL]*)$")
 _RE_HEX_LIT = re.compile(r"^[+-]?0[xX][0-9a-fA-F]+(?:[uUlL]*)$")
 _RE_CHANNEL_REF = re.compile(r"^-?(?:CH\d{1,2}|CH_NONE)$")
 _RE_EXPR_OK = re.compile(r"^[0-9xXa-fA-F+\-*/() \t\r\nuUlL]+$")
+
+# A value computed from other settings, e.g. ARM_TIMER_MINUTES * 60UL * 1000UL.
+# Not a setting in its own right -- editing it would only break the
+# derivation -- so the tool resolves it, shows the number, and says where it
+# came from rather than reporting a value it could not read.
+_RE_DERIVED_OK = re.compile("^[0-9A-Za-z_+*/() -]+$")
+_RE_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
 # --------------------------------------------------------------------------
@@ -929,12 +940,57 @@ class ConfigFile:
             )
         elif param.kind == KIND_UNKNOWN and param.editable:
             param.editable = False
-            param.readonly_reason = param.readonly_reason or "unrecognised value form"
+            sources, value = self._resolve_derived(param.raw_value)
+            if value is not None:
+                param.resolved = str(value)
+                param.readonly_reason = "derived from " + ", ".join(sources)
+            else:
+                param.readonly_reason = (
+                    param.readonly_reason or "unrecognised value form")
 
     # ---- editing ---------------------------------------------------------
 
     def get(self, name: str) -> Parameter | None:
         return self._by_name.get(name)
+
+    def _resolve_derived(self, raw: str) -> tuple[list[str], int | float | None]:
+        """Work out a value that is written in terms of other settings.
+
+        Returns the settings it was built from and the number it comes to, or
+        ([], None) if it is not that shape. Substitution is by name and the
+        result still goes through evaluate_expr, so nothing here evaluates C.
+        """
+        expr = raw.strip()
+        if not expr or not _RE_DERIVED_OK.match(expr):
+            return [], None
+
+        sources: list[str] = []
+
+        def sub(m):
+            token = m.group(0)
+            # The UL/L suffix on a literal is an identifier to this regex.
+            # Leave anything that is part of a number alone.
+            if _RE_INT_LIT.match(token) or _RE_FLOAT_LIT.match(token):
+                return token
+            if token.strip("uUlL") == "":
+                return token
+            other = self._by_name.get(token)
+            if other is None:
+                raise KeyError(token)
+            val = evaluate_expr(other.resolved or other.raw_value)
+            if val is None:
+                raise KeyError(token)
+            if token not in sources:
+                sources.append(token)
+            return "(%s)" % val
+
+        try:
+            substituted = _RE_IDENTIFIER.sub(sub, expr)
+        except KeyError:
+            return [], None
+        if not sources:
+            return [], None     # literals only -- not derived from anything
+        return sources, evaluate_expr(substituted)
 
     def set_value(self, name: str, value) -> None:
         """Stage a new value. Nothing touches disk until save()."""

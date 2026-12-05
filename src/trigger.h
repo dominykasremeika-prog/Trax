@@ -21,12 +21,13 @@
 // nothing can be asked for past -- not the switches, and not the unattended
 // alarm (config.h section 8), which is off by default:
 //
-//   ARM_TIMER  PB5 cannot go HIGH until this long after power-up. Set in
+//   ARM_TIMER_MINUTES
+//             PB5 cannot go HIGH until this long after power-up. Set in
 //              config.h section 7; the clock starts in triggerSetup().
 //   LOCKOUT    if the arm channel OR the fire channel is reading ON at either
 //              of the two moments that matter -- the first valid frame after
 //              power-up, or anywhere in the ARM_TIMER_CHECK_MS window that
-//              opens when ARM_TIMER expires -- PB5 can never go HIGH again
+//              opens when it expires -- PB5 can never go HIGH again
 //              until the board is power cycled. Not configurable.
 
 void triggerSetup();   // MUST be called first, before any other setup() code.
@@ -38,10 +39,10 @@ void triggerUpdate();  // Call every loop() iteration.
 // that is indistinguishable from a dead channel unless it is printed.
 //
 //   OFF       - feature compiled out for this target (no DPIN_TRIGGER)
-//   LOCKOUT   - arm or fire was on at boot or when ARM_TIMER expired;
+//   LOCKOUT   - arm or fire was on at boot or when the lockout expired;
 //               dead until a power cycle
 //   NOLINK    - link down or a channel reading outside 900-2100us
-//   BOOTWAIT  - within ARM_TIMER of power-up, so the output is held low
+//   BOOTWAIT  - inside the boot lockout, so the output is held low
 //               whatever the switches say
 //   SAFESTART - waiting to see the arm switch idle at least once
 //   DISARMED  - safe start satisfied, arm switch not on

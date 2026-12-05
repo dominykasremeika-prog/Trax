@@ -27,7 +27,7 @@
 //   4.  Throttle
 //   5.  Outputs, failsafe and LED   <- AUX_SERVO_FUNCTION: knife or flip
 //   6.  Knife
-//   7.  Armed trigger           <- ARM_TIMER: dead for 1 min after boot
+//   7.  Armed trigger           <- ARM_TIMER_MINUTES: dead this long at boot
 //   8.  Unattended alarm        <- ALARM_ENABLED: off unless switched on
 //   9.  Orientation sensor and flip recovery
 //   10. Battery telemetry
@@ -1043,10 +1043,10 @@ constexpr uint32_t KNIFE_MAX_CUT_MS = 5000;
 // itself rather than the arming logic, so nothing -- not the switches, and
 // not the unattended alarm in section 8 -- can get past them:
 //
-//   ARM_TIMER          the output is dead for this long after power-up
+//   ARM_TIMER_MINUTES  the output is dead for this long after power-up
 //   (not configurable) the output is dead until the next power cycle if the
 //                      arm channel OR the fire channel was on at boot, or was
-//                      still on ARM_TIMER_CHECK_MS after ARM_TIMER expired
+//                      still on ARM_TIMER_CHECK_MS after the timer expired
 // =====================================================================
 
 // --- Three-position switches ------------------------------------------
@@ -1117,7 +1117,7 @@ constexpr uint32_t TRIGGER_MAX_HIGH_MS = 30UL * 1000UL; // 30 seconds
 //
 //   - the arm switch must be confirmed ON (TRIGGER_CONFIRM_MS), after the
 //     safe-start interlock has seen it OFF at least once
-//   - ARM_TIMER must have expired
+//   - the ARM_TIMER_MINUTES boot lockout must have expired
 //   - neither switch may have latched the boot / ARM_TIMER_CHECK_MS lockout
 //   - the link must be up with valid channel data. Losing it disarms this
 //     path exactly as it disarms the fire switch, and a reconnect goes back
@@ -1135,7 +1135,7 @@ constexpr uint32_t TRIGGER_MAX_HIGH_MS = 30UL * 1000UL; // 30 seconds
 //
 // The console prints one line for every hit over the threshold, whether it
 // fired or not: "firing", or the trigger state that stopped it (BOOTWAIT is
-// ARM_TIMER, DISARMED is the arm switch, and so on). A wall that did nothing
+// the boot lockout, DISARMED is the arm switch, and so on). A wall that did
 // is therefore never a mystery -- the line says which interlock held it.
 // Being constexpr, false folds the whole path out of the build.
 constexpr bool IMPACT_ENABLED = false;
@@ -1190,20 +1190,24 @@ constexpr uint32_t IMPACT_SAMPLE_INTERVAL_MS = 10;
 // The clock starts inside triggerSetup(), which main.cpp calls as its first
 // statement, so it starts as close to power-up as firmware can get.
 //
-// MILLISECONDS, like every other duration here, despite the name carrying no
-// _MS suffix to say so. This is the one number in this file where that is easy
-// to get wrong in the dangerous direction: ARM_TIMER = 1 reads as a minute and
-// means a millisecond, and an output that goes live a millisecond after
-// power-up has no boot lockout at all while still looking like it has one.
-// Write it out as a product, as below, so the units are on the page; the build
-// refuses anything between 1 and 999 for the same reason.
+// MINUTES, which is the unit this is actually thought about in -- "dead for
+// the first couple of minutes while the model is carried out and switched on".
+// It used to be milliseconds under a name that did not say so, which is a bad
+// trade for a safety interlock: 1 reads as a minute, means a millisecond, and
+// leaves the output live from power-up while the config still reads as though
+// it were not.
 //
-// 0 -- exactly 0 -- removes the delay entirely.
-constexpr uint32_t ARM_TIMER = 1UL * 60UL * 1000UL; // @unit ms -- 1 minute
+// Whole minutes only. 0 removes the delay entirely.
+constexpr uint32_t ARM_TIMER_MINUTES = 1; // @range 0 120
 
-// How long to watch the two switches at the moment ARM_TIMER runs out.
+// Derived from the setting above -- not a setting itself, and nothing in the
+// firmware is set in milliseconds here any more. Milliseconds is simply what
+// millis() counts in, so this is where the one conversion lives.
+constexpr uint32_t ARM_TIMER_MS = ARM_TIMER_MINUTES * 60UL * 1000UL;
+
+// How long to watch the two switches at the moment the boot lockout runs out.
 //
-// ARM_TIMER expiring is the instant the output stops being unconditionally
+// That instant is where the output stops being unconditionally
 // dead and becomes something the switches can drive. This is the check that
 // nobody has spent that time leaving a switch up: for this long after the
 // timer expires, either switch reading ON latches the same permanent lockout
@@ -1223,7 +1227,7 @@ constexpr uint32_t ARM_TIMER = 1UL * 60UL * 1000UL; // @unit ms -- 1 minute
 // accepted deliberately: a spurious lockout costs a power cycle, and the
 // failure it guards against costs a firing nobody asked for.
 //
-// 0 disables the check and lets ARM_TIMER expire silently.
+// 0 disables the check and lets the boot lockout expire silently.
 constexpr uint32_t ARM_TIMER_CHECK_MS = 1000; // 1 second
 
 // NOT CONFIGURABLE, and deliberately so: if CH_TRIGGER_ARM *or* CH_TRIGGER_FIRE
@@ -1297,7 +1301,7 @@ constexpr uint32_t ARM_TIMER_CHECK_MS = 1000; // 1 second
 // alarm that is not running. Being constexpr, switching it off also folds the
 // alarm out of the build rather than leaving it running and ignored.
 //
-// The switch path is unaffected either way. ARM_TIMER and the boot lockout in
+// The switch path is unaffected either way. The boot lockout and the one in
 // section 7 still apply when this is true -- turning the alarm on does not
 // buy the output any way past them.
 constexpr bool ALARM_ENABLED = false;
