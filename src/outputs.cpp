@@ -3,6 +3,8 @@
 #include "target.h"
 #include "globals.h"
 #include "console.h"
+#include "modes.h"
+#include "sleepmode.h"
 #include "flip.h"
 #include "knife.h"
 #include "outputs.h"
@@ -158,6 +160,26 @@ static_assert(THROTTLE_NEUTRAL_RANGE_US < THROTTLE_RAMP_SPAN_US,
 // everything downstream works on a value that already means what it says: a
 // stick inside the band is neutral, full stop, and the ramps are never given
 // a target they would then have to carry the output to and back from.
+// Scales the commanded travel for the current speed mode. See
+// SPEED_MODES_ENABLED in config.h section 4.
+//
+// The offset from neutral is scaled rather than the value clipped, so full
+// stick asks for the mode's share of the throw and everything between stays
+// proportional. Clipping would leave the far part of the stick travel doing
+// nothing at all, which is the same mistake throttleApplyBrakeLimit()
+// avoids for the brake ceiling.
+//
+// Ahead of the neutral band and the brake limit: those are about what the
+// ESC should be sent, and this is about what the driver asked for.
+static int throttleApplySpeedMode(int us)
+{
+    const float scale = speedModeScale();
+    if (scale >= 1.0f)
+        return us;
+    const int travel = us - THROTTLE_NEUTRAL_US;
+    return THROTTLE_NEUTRAL_US + (int)((float)travel * scale);
+}
+
 static int throttleApplyNeutralRange(int us)
 {
     if (THROTTLE_MODE == tmCalibration || THROTTLE_NEUTRAL_RANGE_US <= 0)
@@ -508,6 +530,20 @@ void throttleUpdate()
         legRampMode = THROTTLE_BRAKE_RAMP_MODE;
     }
 
+    // Speed mode scales the ramp times with the travel, so a mode feels
+    // like a smaller version of the car rather than the same car with less
+    // top end. Applied after the leg has chosen which ramp it is on, so each
+    // ramp keeps its own configured relationship to the other.
+    {
+        const float rampScale = speedModeRampScale();
+        if (rampScale < 1.0f && legRampMs != 0)
+        {
+            legRampMs = (uint32_t)((float)legRampMs * rampScale);
+            if (legRampMs == 0)
+                legRampMs = 1;   // 0 means "no ramp", which is not what a scale asked for
+        }
+    }
+
     if (legRampMs == 0)
     {
         currentMilli = legTargetMilli; // this ramp disabled, straight through
@@ -667,8 +703,44 @@ void steeringWarningUpdate(bool active)
         servoSetUs(STEERING_OUTPUT_INDEX, us);
 }
 
+// The last value each output was asked for while its pulses were withheld.
+// Seeded from whatever it was showing when sleep began, so an output nobody
+// writes during sleep still has something to be restored to.
+static int s_SleepShadow[NUM_OUTPUTS];
+
+void outputsApplySleep(bool asleep)
+{
+    for (unsigned int out = 0; out < NUM_OUTPUTS; ++out)
+    {
+        if (!sleepSuppressesOutput(out) && asleep)
+            continue;
+        if (asleep)
+        {
+            s_SleepShadow[out] = g_OutputsUs[out];
+            servoSetUs(out, 0);       // pwm_stop, pin to input pulldown
+        }
+        else if (g_OutputsUs[out] == 0 && s_SleepShadow[out] > 0)
+        {
+            // Waking. The owners of these outputs only write when their own
+            // tracked position changes, and sleeping did not change it, so
+            // nothing would re-assert the pulse without this.
+            servoSetUs(out, s_SleepShadow[out]);
+        }
+    }
+}
+
 void servoSetUs(unsigned int servo, int usec)
 {
+    // The one choke point every output write passes through, which is why
+    // the sleep gate lives here: no feature can drive a sleeping servo by
+    // forgetting to ask. A 0 is always honoured -- that is how sleep and the
+    // failsafe switch an output off in the first place.
+    if (usec > 0 && sleepSuppressesOutput(servo))
+    {
+        s_SleepShadow[servo] = usec;
+        return;
+    }
+
     if (usec > 0)
     {
         // 0 means it was disabled previously, enable OUTPUT mode
@@ -839,7 +911,8 @@ static void packetChannels()
 
         if (out == THROTTLE_OUTPUT_INDEX)
             s_Throttle.targetUs = throttleApplyBrakeLimit(
-                throttleApplyNeutralRange(usOutput));
+                throttleApplyNeutralRange(
+                    throttleApplySpeedMode(usOutput)));
         else
             servoSetUs(out, usOutput);
     }

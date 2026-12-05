@@ -9,6 +9,8 @@
 #include "knife.h"
 #include "trigger.h"
 #include "hwconfig.h"
+#include "modes.h"
+#include "sleepmode.h"
 
 // Every tunable in this firmware lives in include/config.h -- receiver
 // protocol, channel assignment, steering direction and limits, throttle
@@ -85,6 +87,9 @@ void setup()
 void loop()
 {
     crsf.loop();
+    // Before anything that acts on them: the throttle scale and the aux
+    // trigger permissions are inputs to the updates below, not outputs.
+    modesUpdate();
     triggerUpdate();
     throttleUpdate();
 
@@ -94,6 +99,9 @@ void loop()
     consolePrintImu(); // own-line sensor readout, if CONSOLE_ACCEL_OUTPUT asks for one
 
     crsf.loop();
+    // After the features have had their say, so entering sleep cuts the
+    // pulses they have just written rather than racing them.
+    sleepUpdate();
     knifeUpdate();
     // Must follow triggerUpdate() above, which is what decides whether the
     // warning is up. Runs every iteration rather than on a change, since the

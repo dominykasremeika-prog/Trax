@@ -50,6 +50,24 @@ RAMP_EXPONENTIAL = "trExponential"
 
 
 @dataclass
+class SpeedMode:
+    """One position of the CH_SPEED_MODE switch.
+
+    A mode scales how far from neutral the stick may command, and -- when
+    SPEED_MODE_SCALES_RAMP is set -- the ramp times by the same figure.
+    Scaling both is what makes a mode feel like a smaller version of the car
+    rather than the same car with less top end, and it is worth seeing drawn
+    because of what it does to the rate: ramp duration already scales with
+    distance, so a third of the travel over a third of the time is three
+    times the acceleration. A low mode set up that way is brisk to its lower
+    limit, not gentle to it.
+    """
+
+    name: str
+    scale: float
+
+
+@dataclass
 class ThrottleSettings:
     """The section 4 settings a ramp is made of."""
 
@@ -64,6 +82,9 @@ class ThrottleSettings:
     brake_limit_pct: float = 100.0
     reverse_dwell_ms: int = 100
     calibration: bool = False
+    # Travel scale of the mode being drawn, and whether it scales the ramps.
+    speed_scale: float = 1.0
+    speed_scales_ramp: bool = True
 
 
 def shape_progress(fraction: float, mode: str) -> float:
@@ -117,6 +138,29 @@ def ramp_duration_ms(settings: ThrottleSettings, distance_us: float,
     return abs(distance_us) * leg_ramp_ms / float(settings.span_us)
 
 
+def scaled_for_mode(settings: ThrottleSettings, scale: float) -> ThrottleSettings:
+    """The same settings as the given speed mode sees them.
+
+    THROTTLE_RAMP_SPAN_US is NOT scaled, and that is the whole subtlety. In
+    the firmware the span is a fixed reference -- the distance a quoted ramp
+    time refers to -- while the mode scales the commanded travel and the ramp
+    times. Scaling the span here as well would quietly cancel the effect out:
+    duration is distance * ramp_ms / span, so shrinking all three leaves the
+    duration at ramp_ms/3 instead of the ramp_ms/9 the firmware produces.
+
+    Getting that wrong is exactly the failure this module exists to avoid --
+    a curve that looks reasonable and is not what the ESC will receive.
+    """
+    out = ThrottleSettings(**vars(settings))
+    out.speed_scale = scale
+    if scale >= 1.0:
+        return out
+    if settings.speed_scales_ramp:
+        out.ramp_ms = max(1, int(round(settings.ramp_ms * scale)))
+        out.brake_ramp_ms = max(1, int(round(settings.brake_ramp_ms * scale)))
+    return out
+
+
 def throttle_trace(settings: ThrottleSettings, forward: bool,
                    samples: int = 160) -> tuple[list[tuple[float, float]], float]:
     """One slammed-stick application: [(t_ms, output_us)], and its total time.
@@ -132,7 +176,8 @@ def throttle_trace(settings: ThrottleSettings, forward: bool,
     In calibration mode there is no step and no ramp: the stick reaches the
     ESC unaltered, which is drawn as the instant jump it is.
     """
-    target = settings.neutral_us + (settings.span_us if forward else -settings.span_us)
+    reach = settings.span_us * settings.speed_scale
+    target = settings.neutral_us + (reach if forward else -reach)
     if not forward:
         target = apply_brake_limit(settings, target)
 
@@ -173,9 +218,9 @@ def reversal_trace(settings: ThrottleSettings,
     predicts from the numbers. This is the trace that shows why the car takes
     as long as it does to change direction.
     """
-    forward_end = settings.neutral_us + settings.span_us
-    reverse_end = apply_brake_limit(settings,
-                                    settings.neutral_us - settings.span_us)
+    reach = settings.span_us * settings.speed_scale
+    forward_end = settings.neutral_us + reach
+    reverse_end = apply_brake_limit(settings, settings.neutral_us - reach)
 
     if settings.calibration:
         return [(0.0, forward_end), (0.0, reverse_end)], 0.0
@@ -381,10 +426,13 @@ class ThrottleCurveGraph(Plot):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.settings = ThrottleSettings()
+        self.speed_modes: list[SpeedMode] = []
         self.show_reversal = True
 
-    def set_settings(self, settings: ThrottleSettings) -> None:
+    def set_settings(self, settings: ThrottleSettings,
+                     speed_modes: list[SpeedMode] | None = None) -> None:
         self.settings = settings
+        self.speed_modes = speed_modes or []
         self.update()
 
     def paintEvent(self, event):  # noqa: N802
@@ -396,6 +444,17 @@ class ThrottleCurveGraph(Plot):
         forward, fwd_ms = throttle_trace(s, forward=True)
         brake, brk_ms = throttle_trace(s, forward=False)
         reversal, rev_ms = (reversal_trace(s) if self.show_reversal else ([], 0.0))
+
+        # The other speed modes, drawn faintly behind the selected one, so
+        # what the switch actually changes is visible rather than having to
+        # be imagined from three numbers.
+        mode_traces = []
+        for mode in self.speed_modes:
+            if abs(mode.scale - 1.0) < 1e-6:
+                continue
+            ms = scaled_for_mode(s, mode.scale)
+            pts, _ = throttle_trace(ms, forward=True)
+            mode_traces.append((mode, pts))
 
         span_ms = max(fwd_ms, brk_ms, rev_ms, 1.0)
         # A little headroom so the flat hold at the end is visible as a hold
@@ -444,6 +503,13 @@ class ThrottleCurveGraph(Plot):
 
         if self.show_reversal:
             self._draw_trace(p, frame, reversal, xr, yr, COL_DIM, 1)
+        for mode, pts in mode_traces:
+            self._draw_trace(p, frame, pts, xr, yr, COL_GREEN, 1)
+            if pts:
+                end = self._map(frame, pts[-1][0], pts[-1][1], xr, yr)
+                p.setPen(QPen(COL_GREEN))
+                p.drawText(int(end.x()) - 40, int(end.y()) - 14, 44, 13,
+                           Qt.AlignRight | Qt.AlignVCenter, mode.name)
         self._draw_trace(p, frame, forward, xr, yr, COL_AMBER, 2)
         self._draw_trace(p, frame, brake, xr, yr, COL_RED, 2)
 

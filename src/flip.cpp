@@ -5,6 +5,7 @@
 #include "console.h"
 #include "outputs.h"
 #include "flip.h"
+#include "modes.h"
 #include "knife.h"
 #include "config.h"
 
@@ -599,7 +600,12 @@ static void flipRunRecovery(bool overturned)
     // more than FLIP_ANGLE_THRESHOLD_DEG from upright continuously for
     // FLIP_TILT_TRIGGER_MS means the car really is on its side or its roof,
     // however gently it got there.
+    // Sustained tilt, and the selector allowing the sensor to act on it.
+    // Checked at the point of starting a sweep rather than earlier, so a
+    // sweep already running is never abandoned half way by the switch being
+    // moved -- the arm finishes its stroke and comes home.
     const bool tiltTimedOut = g_FlipState.tiltStartMs != 0
+        && auxTriggerAllowsGyro()
         && (millis() - g_FlipState.tiltStartMs >= FLIP_TILT_TRIGGER_MS);
 
     const bool atTarget = (g_FlipState.flipServoPos == g_FlipState.flipServoTargetPos);

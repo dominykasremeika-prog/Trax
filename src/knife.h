@@ -41,3 +41,7 @@ const char *knifeGetState();
 // that is, so the monitor can show the number the decision was made from.
 int knifeGetLatchUs();
 unsigned int knifeGetChannel();
+
+// Commanded blade position in degrees. Worth seeing on its own in
+// kcProportional, where the state word alone cannot say how far out it is.
+int knifeGetPositionDeg();

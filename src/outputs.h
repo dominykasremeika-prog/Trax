@@ -17,6 +17,12 @@ void throttleUpdate(); // advances the throttle ramp, call every loop() iteratio
 // both ramps -- i.e. what the ESC actually sees, not what the stick asked for.
 int throttleGetOutputUs();
 
+// Cut or restore the pulses on the outputs sleep mode is configured to hold
+// off. Restoring replays the last value each output was commanded while it
+// was asleep, because the features that own them only write on a change and
+// would otherwise leave a woken servo unpowered. Called by sleepmode.cpp.
+void outputsApplySleep(bool asleep);
+
 // Flight recorder for unexplained throttle. The console monitor prints twice
 // a second and a surge can fall between two lines, so the peak is held until
 // reset rather than having to be caught live. See throttleRecordPeak().

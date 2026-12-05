@@ -262,3 +262,66 @@ def test_steering_trace_spans_the_whole_stick_throw():
     assert trace[0][0] == 1000
     assert trace[-1][0] == 2000
     assert all(s.limit_left_us <= us <= s.limit_right_us for _, us in trace)
+
+
+# --------------------------------------------------------------------------
+# Speed modes
+#
+# A mode scales the travel, and optionally the ramp times by the same figure.
+# The consequence worth pinning is what that does to the rate: ramp duration
+# already scales with distance, so scaling both makes a low mode reach its
+# lower limit FASTER, not more gently. That surprises people, so it is tested
+# rather than left as a comment.
+# --------------------------------------------------------------------------
+
+
+def test_a_mode_scales_the_reachable_travel():
+    full = defaults(ramp_start_pct=0.0)
+    low = viz.scaled_for_mode(full, 1.0 / 3.0)
+    # The span is the rate reference and is NOT scaled -- only the reach is.
+    assert low.span_us == full.span_us
+    assert low.speed_scale == 1.0 / 3.0
+
+    points, _ = viz.throttle_trace(low, forward=True)
+    # Full stick now asks for a third of the throw, not a clipped third of
+    # the stick range.
+    assert abs(points[-1][1] - (1500 + 500 / 3)) < 1.0
+
+
+def test_scaling_the_ramps_makes_low_mode_quicker_to_its_limit():
+    full = defaults(ramp_start_pct=0.0, speed_scales_ramp=True)
+    _, full_ms = viz.throttle_trace(full, forward=True)
+    _, low_ms = viz.throttle_trace(viz.scaled_for_mode(full, 1.0 / 3.0), forward=True)
+    # A third of the distance at a third of the ramp time is a ninth overall.
+    assert abs(low_ms - full_ms / 9.0) < 2.0
+
+
+def test_leaving_the_ramps_alone_keeps_the_original_rate():
+    full = defaults(ramp_start_pct=0.0, speed_scales_ramp=False)
+    _, full_ms = viz.throttle_trace(full, forward=True)
+    _, low_ms = viz.throttle_trace(viz.scaled_for_mode(full, 1.0 / 3.0), forward=True)
+    # Same rate, a third of the distance, so a third of the time.
+    assert abs(low_ms - full_ms / 3.0) < 2.0
+
+
+def test_full_speed_mode_changes_nothing():
+    full = defaults()
+    same = viz.scaled_for_mode(full, 1.0)
+    assert same.span_us == full.span_us
+    assert same.ramp_ms == full.ramp_ms
+    assert same.brake_ramp_ms == full.brake_ramp_ms
+
+
+def test_a_mode_never_collapses_a_ramp_to_no_ramp():
+    """0 means 'no ramp' in the firmware, which a scale did not ask for."""
+    brisk = defaults(ramp_ms=2, brake_ramp_ms=2)
+    low = viz.scaled_for_mode(brisk, 0.01)
+    assert low.ramp_ms >= 1
+    assert low.brake_ramp_ms >= 1
+
+
+def test_the_brake_side_is_scaled_too():
+    full = defaults(brake_ramp_start_pct=0.0, brake_limit_pct=100.0)
+    low = viz.scaled_for_mode(full, 1.0 / 3.0)
+    points, _ = viz.throttle_trace(low, forward=False)
+    assert abs(points[-1][1] - (1500 - 500 / 3)) < 1.0

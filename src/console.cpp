@@ -8,6 +8,8 @@
 #include "flip.h"
 #include "config.h"
 #include "hwconfig.h"
+#include "modes.h"
+#include "sleepmode.h"
 
 static struct
 {
@@ -314,6 +316,17 @@ void consolePrintChannels()
     CONSOLE_SERIAL.print(throttleGetTargetUs(), DEC);
     CONSOLE_SERIAL.print(" THR_OUT=");
     CONSOLE_SERIAL.print(throttleGetOutputUs(), DEC);
+    // The two runtime mode switches. Without these on the line, a car that
+    // is slower than expected or a blade that will not fire by hand look
+    // like faults rather than like a switch in the wrong position.
+    CONSOLE_SERIAL.print(" SLP=");
+    CONSOLE_SERIAL.print(sleepStateName());
+
+    CONSOLE_SERIAL.print(" SPD=");
+    CONSOLE_SERIAL.print(speedModeName());
+    CONSOLE_SERIAL.print(" AUXTRG=");
+    CONSOLE_SERIAL.print(auxTriggerName());
+
     CONSOLE_SERIAL.print(" STR_OUT=");
     CONSOLE_SERIAL.print(outputGetUs(STEERING_OUTPUT_INDEX), DEC);
 
@@ -345,6 +358,11 @@ void consolePrintChannels()
     CONSOLE_SERIAL.print(knifeGetChannel(), DEC);
     CONSOLE_SERIAL.write('=');
     CONSOLE_SERIAL.print(knifeGetLatchUs(), DEC);
+    // The commanded angle, because in kcProportional the state word cannot
+    // say how far out the blade is and the channel value alone does not say
+    // where that maps to.
+    CONSOLE_SERIAL.print(" pos=");
+    CONSOLE_SERIAL.print(knifeGetPositionDeg(), DEC);
     CONSOLE_SERIAL.write(')');
 
     // Same for the armed-trigger path, and for the same reason: SAFESTART is

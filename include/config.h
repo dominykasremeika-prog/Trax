@@ -97,6 +97,37 @@ enum eThrottleRamp { trLinear, trExponential };
 // both trigger switches.
 enum eSwitchPolarity { spActiveHigh, spActiveLow };
 
+// Which idle conditions have to hold before the car goes to sleep. See
+// SLEEP_REQUIRE in section 4.
+//
+//   srBoth         throttle idle AND steering still. The safe one.
+//   srEither       either alone is enough.
+//   srThrottleOnly the steering is not consulted at all.
+enum eSleepRequire { srBoth, srEither, srThrottleOnly };
+
+// How the knife channel drives the blade. See KNIFE_CONTROL_MODE, section 6.
+//
+//   kcLatch        a switch: the blade is either home or fully out, and the
+//                  channel only says which.
+//   kcProportional a potentiometer: the blade follows the channel to any
+//                  position between its two ends.
+enum eKnifeControl { kcLatch, kcProportional };
+
+// Speed mode, selected at runtime by the three-position switch on
+// CH_SPEED_MODE. Scales the throttle; see section 4.
+enum eSpeedMode { smLow, smMedium, smMax };
+
+// What is allowed to deploy the aux servo, selected at runtime by the
+// three-position switch on CH_AUX_TRIGGER. See section 5.
+//
+//   atSwitch - the latch channel only. The orientation sensor is ignored,
+//              however far over the car is.
+//   atGyro   - the orientation sensor only. The latch channel is ignored,
+//              so the servo cannot be deployed by hand.
+//   atBoth   - either. Whichever asks first gets it, and the other cannot
+//              interrupt a sweep that is already running.
+enum eAuxTrigger { atSwitch, atGyro, atBoth };
+
 // Which feature owns the one shared servo output. See AUX_SERVO_FUNCTION in
 // section 5 -- knife and flip recovery drive the same physical pin, so
 // exactly one of them can be live at a time.
@@ -206,9 +237,14 @@ constexpr int CH13 = 13, CH14 = 14, CH15 = 15, CH16 = 16;
 
 constexpr int CH_THROTTLE     = CH2;
 constexpr int CH_STEERING     = CH4;
-constexpr int CH_KNIFE        = CH16;
+constexpr int CH_KNIFE        = CH12;
 constexpr int CH_TRIGGER_ARM  = CH5;
 constexpr int CH_TRIGGER_FIRE = CH6;
+
+// The two three-position mode switches. CH_NONE disables either one, which
+// leaves its feature at the configured default for the whole session.
+constexpr int CH_SPEED_MODE   = CH7;
+constexpr int CH_AUX_TRIGGER  = CH8;
 
 // What each one drives:
 //
@@ -390,7 +426,92 @@ constexpr int STEERING_DEADBAND_US = 3;
 //
 // Switch back to tmRunning once calibration is done. Nothing below needs
 // changing either way; the values stay as tuned and are simply bypassed.
-constexpr eThrottleMode THROTTLE_MODE = tmRunning;
+constexpr eThrottleMode THROTTLE_MODE = tmCalibration;
+
+// --- Sleep mode ---------------------------------------------------------
+//
+// Stops driving the servos once the car has plainly been parked. A servo
+// holding a position hunts around it, draws current doing so and makes a
+// noise, all of which is wasted on a car that is standing still; cutting the
+// pulses lets it go limp.
+//
+// WAKES ON: a deliberate stick movement, the orientation sensor reporting
+// the car overturned, or the unattended alarm starting its warning sweep --
+// that sweep drives the steering, and sleeping through it would leave the
+// one signal a returning owner is meant to see with no power behind it.
+//
+// READ THIS BEFORE SETTING srEither. "The steering has not moved for 15
+// seconds" is also an exact description of holding a straight line at speed,
+// so on srEither a car driven down a long straight will switch its own
+// steering off mid-drive. srBoth cannot do that, because the throttle is not
+// idle while the car is moving, and it is the default for that reason. The
+// other two are offered for cars used in ways where that cannot arise.
+constexpr bool SLEEP_ENABLED = true;
+constexpr eSleepRequire SLEEP_REQUIRE = srBoth;
+constexpr uint32_t SLEEP_IDLE_MS = 15000;
+
+// Which outputs lose their pulses while asleep.
+//
+// The throttle is false by default and wants thinking about before it is
+// changed: an ESC reads absent pulses as a lost signal, and many answer with
+// a beep, a re-arm, or a refusal to start until the signal has been clean
+// again for a while. That is a worse idle than the one being cured. The
+// armed trigger output is not a servo and is never involved.
+constexpr bool SLEEP_DISABLE_STEERING = true;
+constexpr bool SLEEP_DISABLE_AUX      = false;
+constexpr bool SLEEP_DISABLE_THROTTLE = false;
+
+constexpr bool SLEEP_WAKE_ON_FLIP = true;
+
+// The hysteresis, as two thresholds per input rather than one.
+//
+// A channel wanders a couple of microseconds without anybody touching it. A
+// single threshold would have to treat that wander either as driving -- so
+// the car never sleeps -- or as nothing -- so a genuine small input never
+// wakes it. So the movement that KEEPS the car awake is smaller than the
+// movement that WAKES it, and the gap between them is the dead space the
+// wander lives in.
+//
+// IDLE_US values want to be a little above the +/- span the console's
+// channel monitor shows on those channels at rest. WAKE_MOVE_US wants to be
+// comfortably above them again, and below the smallest input worth waking
+// for.
+constexpr int SLEEP_THROTTLE_IDLE_US = 25;
+constexpr int SLEEP_STEERING_IDLE_US = 15;
+constexpr int SLEEP_WAKE_MOVE_US     = 40;
+
+// --- Speed modes --------------------------------------------------------
+//
+// A three-position switch that scales the throttle, so the same car can be
+// driven gently indoors and flat out outside without reflashing it.
+//
+// The scale is applied to two things together:
+//
+//   TRAVEL     how far from neutral the stick is allowed to command. At a
+//              third, full stick asks for a third of the throw, in both
+//              directions, and everything between stays proportional -- the
+//              stick is not simply clipped at a third of its range.
+//   RAMP TIME  the times below are scaled by the same figure.
+//
+// Scaling both is what makes a mode feel like a smaller version of the car
+// rather than the same car with less top end. Note what it does to the rate:
+// ramp duration already scales with distance, so a third of the travel over
+// a third of the time is three times the acceleration it would otherwise
+// have had. Low mode is therefore brisk to its lower limit, not sluggish to
+// it. If that is not what you want, set the three scales to 1/3, 2/3 and 1
+// but leave SPEED_MODE_SCALES_RAMP false so only the travel changes.
+//
+// The default applies before the switch has ever been read, and whenever
+// CH_SPEED_MODE is CH_NONE. smMax means "behaves exactly as it did before
+// this feature existed", which is the right thing for a car whose switch is
+// not wired yet.
+constexpr bool SPEED_MODES_ENABLED = true;
+constexpr eSpeedMode SPEED_MODE_DEFAULT = smMax;
+constexpr bool SPEED_MODE_SCALES_RAMP = true;
+
+constexpr float SPEED_MODE_LOW_SCALE    = 0.3333f;
+constexpr float SPEED_MODE_MEDIUM_SCALE = 0.6667f;
+constexpr float SPEED_MODE_MAX_SCALE    = 1.0f;
 
 // Neutral/stopped for a car ESC, and the point the ramps measure travel from.
 constexpr int THROTTLE_NEUTRAL_US = 1500;
@@ -550,7 +671,7 @@ constexpr uint32_t THROTTLE_RAMP_MS = 500;
 // would. A link loss is NOT affected -- failsafe still cuts straight to
 // neutral with no ramp at all.
 constexpr eThrottleRamp THROTTLE_BRAKE_RAMP_MODE = trExponential;
-constexpr uint32_t THROTTLE_BRAKE_RAMP_MS = 197;
+constexpr uint32_t THROTTLE_BRAKE_RAMP_MS = 200;
 
 // Where each ramp starts, as a percentage of full travel from neutral.
 // Anything within this much of neutral is handed to the ESC immediately, and
@@ -667,6 +788,35 @@ static_assert(THROTTLE_OUTPUT_INDEX < NUM_OUTPUTS
     "indexes beside it. Every *_OUTPUT_INDEX / AUX_SERVO_INDEX must be less "
     "than NUM_OUTPUTS, OUTPUT_FAILSAFE must have exactly NUM_OUTPUTS entries, "
     "and OUTPUT_PIN_MAP in target.h must list that many pins.");
+
+// --- What may deploy the aux servo --------------------------------------
+//
+// AUX_SERVO_FUNCTION below decides WHAT is bolted to the servo. This decides
+// what is allowed to DEPLOY it, from a three-position switch on
+// CH_AUX_TRIGGER, without reflashing:
+//
+//   atSwitch  the latch channel only -- a blade fired by hand, or an arm
+//             deployed by hand, with the orientation sensor ignored however
+//             far over the car is
+//   atGyro    the orientation sensor only -- automatic, and the latch
+//             channel cannot deploy it
+//   atBoth    either, whichever asks first
+//
+// It means one thing for each servo function. With asfKnife the blade is
+// normally switch-fired, and atGyro makes it fire on its own when the car
+// goes over. With asfFlip the arm is normally gyro-fired, and atSwitch makes
+// it a manual deploy. atBoth gives both behaviours at once in either case.
+//
+// Whichever source starts a sweep owns the servo until that sweep finishes.
+// The other cannot interrupt it: the two would otherwise both be tracking
+// where they believe the servo is, which is the same desync that stops the
+// knife and the arm sharing the output in the first place.
+//
+// false leaves the firmware behaving as it did before the selector existed,
+// which is both sources permitted. AUX_TRIGGER_DEFAULT applies until the
+// switch has been read, and whenever CH_AUX_TRIGGER is CH_NONE.
+constexpr bool AUX_TRIGGER_SELECTABLE = true;
+constexpr eAuxTrigger AUX_TRIGGER_DEFAULT = atSwitch;
 
 // >>> KNIFE OR FLIP RECOVERY -- pick one. <<<
 //
@@ -797,6 +947,64 @@ constexpr int KNIFE_SERVO_PULSE_RANGE_DEG = 180;
 // from the same home position and in the same direction. (This was tried at
 // 45 degrees of travel first; the blade needs the whole sweep to get through
 // the wire.)
+// --- How the channel drives the blade -----------------------------------
+//
+// kcLatch is the original behaviour: a switch, two positions, with the
+// thresholds and the confirm time above deciding which. kcProportional makes
+// the blade follow a potentiometer to anywhere between its ends.
+//
+// The two ends are the same either way -- KNIFE_REST_POS and KNIFE_CUT_POS
+// below are the whole of the blade's travel in both modes, so a linkage set
+// up for one is still correct for the other.
+//
+// What changes with kcProportional:
+//
+//   The latch thresholds and KNIFE_CONFIRM_MS stop being used. A pot does
+//   not have an "on" position to confirm, and a confirm delay on a
+//   continuous input would simply lag it.
+//
+//   The safe-start interlock still applies, measured at the rest end
+//   instead: the blade will not follow the pot until the pot has been seen
+//   at rest once since power-up or since the link returned. Without that, a
+//   car switched on with the pot left mid-travel would drive the blade out
+//   immediately.
+//
+//   KNIFE_MAX_CUT_MS applies only at the fully-out end, where the servo can
+//   be stalled against its stop. Holding the blade at an intermediate
+//   position is an ordinary thing to do with a pot and is not timed out.
+constexpr eKnifeControl KNIFE_CONTROL_MODE = kcProportional;
+
+// The ends of the pot's own travel, used only by kcProportional. These are
+// what the blade's two ends are mapped onto, so a channel that does not
+// reach 1000-2000 would otherwise never reach full travel: set them to what
+// the channel monitor actually shows at each end of the pot.
+//
+// KNIFE_LATCH_POLARITY still decides which end is which, so a reversed pot
+// is fixed there rather than by swapping these.
+constexpr int KNIFE_INPUT_MIN_US = 1000;
+constexpr int KNIFE_INPUT_MAX_US = 2000;
+
+// Snapping and holding at the ends, for kcProportional.
+//
+// A pot does not sit still: its last few microseconds wander, and a blade
+// asked for 178 degrees when the pot is nominally at the end sits just off
+// its stop, hunting. So the last stretch of travel at each end is treated as
+// the end itself.
+//
+//   BAND        how close to an end the input must come to snap to it
+//   HYSTERESIS  how much FURTHER it must then move to leave again
+//
+// The hysteresis is what stops the output flickering in and out of the end
+// when the pot is parked right at the edge of the band -- without it, the
+// band's own boundary becomes the new place to jitter around. Together they
+// mean an end, once reached, is held until the pot has genuinely been moved
+// off it.
+//
+// Both are in microseconds of channel travel. 30 and 20 against the 1000us
+// of pot travel is 3% to snap and 5% to release.
+constexpr int KNIFE_ENDPOINT_BAND_US = 30;
+constexpr int KNIFE_ENDPOINT_HYSTERESIS_US = 20;
+
 constexpr int KNIFE_REST_POS = 180;
 constexpr int KNIFE_CUT_POS  = 0; // 180 degrees of travel from rest
 
@@ -840,6 +1048,27 @@ constexpr uint32_t KNIFE_MAX_CUT_MS = 5000;
 //                      arm channel OR the fire channel was on at boot, or was
 //                      still on ARM_TIMER_CHECK_MS after ARM_TIMER expired
 // =====================================================================
+
+// --- Three-position switches ------------------------------------------
+//
+// Where the two mode switches' travel is divided. A three-position switch is
+// not two two-position switches: the middle is a real position and has to be
+// recognised as one, which is why these are their own thresholds rather than
+// the knife and trigger bands. Those two are deliberately far apart so that
+// anything near the middle reads as NEITHER end -- exactly the wrong answer
+// here.
+//
+// Measured travel on this radio is 988 / 1500 / 2011, so the split points
+// sit halfway between the positions with room to spare either side.
+constexpr int SWITCH3_LOW_MAX_US  = 1300;
+constexpr int SWITCH3_HIGH_MIN_US = 1700;
+
+// Outside this band the reading is not a switch position at all -- an unset
+// channel, a corrupt packet, or a channel nothing is mapped to. The mode
+// then holds whatever it last read: a dropout is not a request to change
+// speed, and the throttle has its own failsafe for the dropout itself.
+constexpr int SWITCH3_VALID_MIN_US = 900;
+constexpr int SWITCH3_VALID_MAX_US = 2100;
 
 // Same reasoning, and the same measured switch travel, as the knife
 // thresholds above. Kept separate so the two features can be set apart.

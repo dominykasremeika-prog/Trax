@@ -917,8 +917,19 @@ class MainWindow(QWidget):
                     "THROTTLE_REVERSE_DWELL_MS", 0)),
                 calibration=self._live_token(
                     "THROTTLE_MODE", "tmRunning") == "tmCalibration",
+                speed_scales_ramp=self._live_token(
+                    "SPEED_MODE_SCALES_RAMP", "true") == "true",
             )
-            self.throttle_graph.set_settings(settings)
+            # The other positions of the CH_SPEED_MODE switch, drawn behind
+            # the full-speed curve. Omitted entirely when the feature is off,
+            # rather than drawn as three identical lines.
+            modes = []
+            if self._live_token("SPEED_MODES_ENABLED", "false") == "true":
+                for name, key in (("LOW", "SPEED_MODE_LOW_SCALE"),
+                                  ("MED", "SPEED_MODE_MEDIUM_SCALE"),
+                                  ("MAX", "SPEED_MODE_MAX_SCALE")):
+                    modes.append(viz.SpeedMode(name, self._live_number(key, 1.0)))
+            self.throttle_graph.set_settings(settings, modes)
             _, fwd = viz.throttle_trace(settings, forward=True)
             _, brk = viz.throttle_trace(settings, forward=False)
             _, rev = viz.reversal_trace(settings)
