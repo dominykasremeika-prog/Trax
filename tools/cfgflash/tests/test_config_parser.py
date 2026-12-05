@@ -195,7 +195,10 @@ def test_real_config_finds_expected_parameters(tmp_path):
     # the console output selectors; eImuType selects the orientation sensor.
     assert "eAuxServoFunction" in cfgfile.enums
     assert cfgfile.enums["eAuxServoFunction"] == ["asfKnife", "asfFlip", "asfNone"]
-    assert cfgfile.enums["eReceiverProtocol"] == ["rpCrsf", "rpSbus", "rpElrs"]
+    # rpAuto is the probe-at-boot option, not a wire format; it has to reach
+    # the combo box or the selector cannot offer it.
+    assert cfgfile.enums["eReceiverProtocol"] == [
+        "rpCrsf", "rpSbus", "rpElrs", "rpAuto"]
     assert cfgfile.enums["eConsoleChannels"] == ["ccNone", "ccMapped", "ccAll"]
     assert cfgfile.enums["eConsoleImuValues"] == [
         "ivAngles", "ivAccel", "ivGyro", "ivAccelGyro", "ivAll"]

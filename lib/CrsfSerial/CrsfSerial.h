@@ -105,6 +105,12 @@ public:
     void setProtocolCrsf();
     void setProtocolElrs();
     void setProtocolSbus();
+    // Start probing for the link rather than being told what it is. The
+    // port is reopened for each candidate in turn until one produces
+    // RECEIVER_AUTODETECT_FRAMES valid frames. See config.h section 1.
+    void setProtocolAuto();
+    // True while still probing -- no protocol has been settled on yet.
+    bool isDetecting() const { return _autoDetect; }
     void setPassthroughMode(bool val, unsigned int baud = 0);
 
     // Stop sending telemetry entirely. Needed when the receiver is wired half
@@ -124,6 +130,9 @@ public:
     // capture ("raw"), which is the only way to see what is actually on the
     // wire when a protocol will not decode at all. Normally unset.
     std::function<void(uint8_t, uint32_t)> onRawByte;
+    // Fired once when autodetect settles on a protocol, so the console can
+    // say which link was found rather than leaving it to the next banner.
+    std::function<void(eReceiverProtocol)> onProtocolDetected;
     std::function<void()> onPacketChannels;
     std::function<void(crsfLinkStatistics_t *)> onPacketLinkStatistics;
 
@@ -165,6 +174,13 @@ private:
     // the inter-frame-gap realignment, which is only valid while loop() is
     // keeping up with the wire -- see handleSerialIn().
     bool _sbusSynced;
+    // Autodetect state. _protocol is always a real protocol: rpAuto is a
+    // configuration value, never something the parser runs as.
+    bool _autoDetect;
+    uint8_t _autoCandidate;
+    uint32_t _autoSwitchedAtMs;
+    uint32_t _autoBaselineFrames;
+    void autodetectStep();
 
     void switchProtocol(eReceiverProtocol protocol);
     void applyProtocolDefaults();

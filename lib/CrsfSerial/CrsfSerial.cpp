@@ -69,6 +69,17 @@ static int channelTicksToUs(int ticks)
 //     }
 // }
 
+// The protocols tried, in order, when RECEIVER_PROTOCOL is rpAuto.
+//
+// SBUS first and deliberately: its parser needs the port at 100000 8E2, and
+// a CRSF stream arriving into that configuration produces framing errors
+// rather than frames, so the probe fails quickly and moves on. The reverse
+// is also true, which is what makes alternating work at all -- neither
+// protocol can be mistaken for the other, it simply fails to decode.
+static const eReceiverProtocol AUTODETECT_CANDIDATES[] = { rpSbus, rpElrs };
+static const uint8_t AUTODETECT_COUNT =
+    sizeof(AUTODETECT_CANDIDATES) / sizeof(AUTODETECT_CANDIDATES[0]);
+
 CrsfSerial::CrsfSerial(HardwareSerial &port, eReceiverProtocol protocol, uint32_t baud) :
     // Declaration order, so -Wreorder stays quiet. _rxBufPos and _sbusBufPos
     // were previously left out of this list entirely and only happened to
@@ -82,8 +93,17 @@ CrsfSerial::CrsfSerial(HardwareSerial &port, eReceiverProtocol protocol, uint32_
     _bytesReceived(0), _goodFrames(0), _crcErrors(0), _channelsFrames(0),
     _shortFrames(0), _glitchFrames(0),
     _sbusRefValid(false), _sbusRejects(0),
-    _sbusBufPos(0), _sbusSynced(false)
+    _sbusBufPos(0), _sbusSynced(false),
+    _autoDetect(false), _autoCandidate(0), _autoSwitchedAtMs(0),
+    _autoBaselineFrames(0)
 {
+    // rpAuto is a configuration value, not a wire format. Resolve it here so
+    // that _protocol is always something the parser can actually run.
+    if (_protocol == rpAuto)
+    {
+        _protocol = AUTODETECT_CANDIDATES[0];
+        _autoDetect = true;
+    }
     applyProtocolDefaults();
     beginPort();
 }
@@ -129,7 +149,49 @@ void CrsfSerial::beginPort()
 void CrsfSerial::loop()
 {
     handleSerialIn();
+    if (_autoDetect)
+        autodetectStep();
     drainTelemetryQueue();
+}
+
+// One tick of the probe: has the current candidate produced frames, and if
+// not, is it time to try the next one?
+//
+// Frames rather than bytes, because bytes prove nothing -- a CRSF stream
+// read at SBUS's baud delivers plenty of them and none of them decode. Only
+// a frame that satisfied its CRC (CRSF) or its markers and reserved bits
+// (SBUS) counts, and neither is something noise supplies three times over.
+void CrsfSerial::autodetectStep()
+{
+    if (_goodFrames - _autoBaselineFrames >= RECEIVER_AUTODETECT_FRAMES)
+    {
+        _autoDetect = false;
+        if (onProtocolDetected)
+            onProtocolDetected(_protocol);
+        return;
+    }
+
+    if (millis() - _autoSwitchedAtMs < RECEIVER_AUTODETECT_DWELL_MS)
+        return;
+
+    // Nothing from this one. Try the next, and keep going round: the
+    // transmitter may simply not be on yet, and the car must lock on
+    // whenever it appears rather than giving up at boot.
+    _autoCandidate = (uint8_t)((_autoCandidate + 1) % AUTODETECT_COUNT);
+    const bool wasDetecting = _autoDetect;
+    switchProtocol(AUTODETECT_CANDIDATES[_autoCandidate]);
+    _autoDetect = wasDetecting;          // switchProtocol() does not clear it
+    _autoBaselineFrames = _goodFrames;
+    _autoSwitchedAtMs = millis();
+}
+
+void CrsfSerial::setProtocolAuto()
+{
+    _autoCandidate = 0;
+    _autoBaselineFrames = _goodFrames;
+    _autoSwitchedAtMs = millis();
+    switchProtocol(AUTODETECT_CANDIDATES[0]);
+    _autoDetect = true;
 }
 
 void CrsfSerial::handleSerialIn()
@@ -519,6 +581,8 @@ const char *CrsfSerial::getProtocolName() const
         return "ELRS";
     case rpSbus:
         return "SBUS";
+    case rpAuto:
+        return "AUTO";
     default:
         return "CRSF";
     }
@@ -548,16 +612,19 @@ void CrsfSerial::switchProtocol(eReceiverProtocol protocol)
 
 void CrsfSerial::setProtocolCrsf()
 {
+    _autoDetect = false;
     switchProtocol(rpCrsf);
 }
 
 void CrsfSerial::setProtocolElrs()
 {
+    _autoDetect = false;
     switchProtocol(rpElrs);
 }
 
 void CrsfSerial::setProtocolSbus()
 {
+    _autoDetect = false;
     switchProtocol(rpSbus);
 }
 

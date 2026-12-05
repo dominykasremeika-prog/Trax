@@ -71,7 +71,10 @@
 //            fast as the firmware makes them. See TELEMETRY_INTERVAL_ELRS_MS.
 //   rpSbus - SBUS. Different wire format entirely: 100000 baud 8E2, and no
 //            telemetry back-channel at all.
-enum eReceiverProtocol { rpCrsf, rpSbus, rpElrs };
+//   rpAuto - work it out at boot. Not a wire format: the firmware probes
+//            for the others and settles on whichever answers, so the same
+//            binary runs on either link. See RECEIVER_PROTOCOL below.
+enum eReceiverProtocol { rpCrsf, rpSbus, rpElrs, rpAuto };
 
 // What an output does when the link drops. Either of these, or a literal
 // pulse width in microseconds. See OUTPUT_FAILSAFE.
@@ -121,7 +124,28 @@ enum eImuType { imuMpu6050, imuLsm6dsl };
 // =====================================================================
 
 // Which receiver is fitted. Currently: a 915MHz ExpressLRS nano RX.
-constexpr eReceiverProtocol RECEIVER_PROTOCOL = rpSbus;
+// rpAuto removes the reflash when the link changes. The two protocols cannot
+// be listened for at once -- CRSF is 420000 8N1 and SBUS is 100000 8E2, and
+// a UART is one or the other -- so the firmware tries each in turn until one
+// of them produces real frames, and then stays there.
+//
+// What counts as "real" is the parsing that already exists, which is the
+// point: CRSF frames must pass their CRC, and SBUS frames must satisfy the
+// header, the end byte and the reserved flag bits (section 12). Neither is
+// something noise supplies by accident, so the probe cannot settle on a
+// protocol that is not actually there.
+//
+// It keeps probing until it finds something, so powering the car before the
+// transmitter is fine -- it locks on whenever the link appears. Once locked
+// it stays locked: a dropout must not be able to make the car change its
+// mind about what it is listening to. Changing the link therefore needs a
+// power cycle, which is the thing this replaces a reflash with.
+//
+// CRSF framing is adopted as rpElrs, because the only difference between
+// the two CRSF entries is how telemetry is paced and ExpressLRS's pacing is
+// the conservative one -- it is correct on a Crossfire link too, merely
+// slower. Name rpCrsf explicitly if that matters.
+constexpr eReceiverProtocol RECEIVER_PROTOCOL = rpAuto;
 
 // Wire speed: CRSF_BAUDRATE_ELRS (420000) or CRSF_BAUDRATE_CROSSFIRE
 // (416666). Ignored for rpSbus, which forces its own 100000 8E2.
@@ -1516,6 +1540,20 @@ constexpr bool SBUS_STRICT_FRAME_CHECKS = true;
 constexpr int SBUS_GLITCH_JUMP_US = 300;
 constexpr unsigned int SBUS_GLITCH_CHANNELS = 4;
 constexpr unsigned int SBUS_GLITCH_MAX_REJECTS = 3;
+
+// How long each candidate protocol is listened to before trying the other,
+// and how many frames it must produce to be believed.
+//
+// The dwell has to cover several frames of the slower protocol: SBUS sends
+// one every 7ms, or 14ms in analogue mode, so 150ms is ten frames at worst.
+// Worst case to lock is one dwell per candidate -- about 300ms from power-up,
+// or from whenever the transmitter is switched on.
+//
+// Three frames rather than one, because one frame is the number that noise
+// can occasionally supply. Three consecutive valid frames at the right rate
+// is a link.
+constexpr uint32_t RECEIVER_AUTODETECT_DWELL_MS = 150;
+constexpr uint32_t RECEIVER_AUTODETECT_FRAMES = 3;
 
 // Buffer is flushed if no data is received in this time.
 constexpr unsigned int CRSF_PACKET_TIMEOUT_MS = 100;

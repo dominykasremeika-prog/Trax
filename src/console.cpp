@@ -622,6 +622,16 @@ void checkSerialIn()
 
 void consoleSetup()
 {
+    // Autodetect settles after the banner has printed, so the banner cannot
+    // report it; this is how the console says which link was found.
+    crsf.onProtocolDetected = [](eReceiverProtocol found) {
+        CONSOLE_SERIAL.print("Receiver detected: ");
+        CONSOLE_SERIAL.println(
+            (found == rpSbus) ? "SBUS"
+          : (found == rpElrs) ? "ELRS/CRSF"
+                              : "CRSF");
+    };
+
     crsf.onShiftyByte = &crsfShiftyByte;
     crsf.onRawByte = &consoleRawByte;
     s_Console.rawArmed = CONSOLE_RAW_CAPTURE_AT_BOOT;
@@ -649,6 +659,8 @@ void consoleSetup()
     // behaved the same, which is a trap worth one string literal to avoid.
     CONSOLE_SERIAL.println();
     CONSOLE_SERIAL.print("BOOT build=" __DATE__ " " __TIME__ " proto=");
+    if (crsf.isDetecting())
+        CONSOLE_SERIAL.print("AUTO/");
     CONSOLE_SERIAL.print(crsf.getProtocolName());
     CONSOLE_SERIAL.print(" baud=");
     CONSOLE_SERIAL.print(crsf.getBaud(), DEC);

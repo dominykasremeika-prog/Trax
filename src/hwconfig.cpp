@@ -91,11 +91,24 @@ bool hwConfigTelemetry()
 void hwConfigApplyProtocol()
 {
     const eReceiverProtocol want = hwConfigProtocol();
+    // getProtocol() never reports rpAuto -- it is a configuration value, and
+    // the parser always runs a real one -- so an rpAuto request has to be
+    // recognised here rather than compared against it. Asking twice would
+    // otherwise restart the probe on every call.
+    if (want == rpAuto)
+    {
+        if (!crsf.isDetecting())
+            crsf.setProtocolAuto();
+        return;
+    }
     if (want == crsf.getProtocol())
         return;
 
     switch (want)
     {
+    case rpAuto:
+        crsf.setProtocolAuto();
+        break;
     case rpSbus:
         crsf.setProtocolSbus();
         break;
