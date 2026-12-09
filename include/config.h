@@ -1304,7 +1304,7 @@ constexpr uint32_t ARM_TIMER_CHECK_MS = 1000; // 1 second
 // The switch path is unaffected either way. The boot lockout and the one in
 // section 7 still apply when this is true -- turning the alarm on does not
 // buy the output any way past them.
-constexpr bool ALARM_ENABLED = false;
+constexpr bool ALARM_ENABLED = true;
 
 // Everything is held off for this long after power-up. That covers setting
 // the car down, walking back to the pits, and switching the transmitter on --
